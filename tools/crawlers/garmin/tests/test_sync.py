@@ -170,8 +170,11 @@ def test_history_pauses_at_the_time_limit():
     g, api = FakeGarmin(), MemoryApi()
     assert run(g, api, max_hours=0)[0] == "completed"
     assert g.count("get_sleep_data") == 7
+    assert g.count("get_training_readiness_range") == 1     # the current block is always done
+    assert g.count("download_activity") == 0                # activities respect the limit too
     run(g, api)
     assert ("sleep", g.first.isoformat()) in api.rows
+    assert len(api.files) == 3
 
 
 def test_snapshot_is_stored_again_only_when_it_changed():

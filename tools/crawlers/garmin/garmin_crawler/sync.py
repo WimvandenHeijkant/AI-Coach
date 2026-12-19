@@ -25,6 +25,10 @@ class Outage(Exception):
     pass
 
 
+class Paused(Exception):
+    """This run has used its time; the next one continues where it stopped."""
+
+
 class Sync:
     def __init__(self, api, fetch, today=None, log=print, batch=25, max_hours=6,
                  off=(), history_from=None):
@@ -44,12 +48,14 @@ class Sync:
         self.run_id = self.api.start_run()
         status, message = "completed", None
         try:
-            for phase in (self.recent_days, self.snapshots, self.activities, self.ranges, self.older_days):
+            for phase in (self.recent_days, self.recent_ranges, self.snapshots, self.activities, self.ranges, self.older_days):
                 self.phase = phase.__name__
                 self.log(f"Phase: {self.phase}")
                 self.progress()
                 phase()
                 self.flush()
+        except Paused:
+            self.log("Time for this run is up; the next run continues")
         except AuthRequired as e:
             status, message = "auth_required", str(e)
         except RateLimited as e:
@@ -70,6 +76,11 @@ class Sync:
         self.checked_at = time.monotonic()
         if self.api.update_run(self.run_id, phase=self.phase, stats=self.stats).get("stopRequested"):
             raise Stopped
+
+    def check_time(self):
+        """Long phases end in time, so that a new run picks up today's data first."""
+        if time.monotonic() > self.deadline:
+            raise Paused
 
     def wait(self, seconds):
         """Sleep, while still reporting progress and noticing a stop request."""
@@ -156,6 +167,13 @@ class Sync:
         for n in range(RECENT_DAYS):
             self.one_day(self.today - timedelta(days=n), self.wanted(kinds.DAILY))
 
+    def recent_ranges(self):
+        """What is planned, and the current block."""
+        current = self.today.toordinal() // BLOCK
+        for block in range(current + 1, current + 4):
+            self.one_block(block, kinds.FUTURE_RANGES)
+        self.one_block(current, kinds.RANGES)
+
     def snapshots(self):
         key = self.today.isoformat()
         for kind, call in self.wanted(kinds.SNAPSHOTS).items():
@@ -174,6 +192,7 @@ class Sync:
         while True:
             page = self.fetch(lambda g, s: g.get_activities(s, size), start) or []
             for activity in page:
+                self.check_time()
                 if (activity.get("startTimeLocal") or "9999")[:10] >= self.oldest.isoformat():
                     self.one_activity(clean(activity))
                 start += 1
@@ -226,8 +245,6 @@ class Sync:
     def ranges(self):
         """Walk back in blocks of 28 days until there is nothing older."""
         current = self.today.toordinal() // BLOCK
-        for block in range(current + 1, current + 4):
-            self.one_block(block, kinds.FUTURE_RANGES)
         oldest_activity = self.oldest_activity_day()
         empty_blocks, block = 0, current
         self.first_day = oldest_activity
@@ -235,7 +252,9 @@ class Sync:
             start = date.fromordinal(block * BLOCK)
             if start + timedelta(days=BLOCK) <= self.oldest or (empty_blocks >= EMPTY_BLOCKS_STOP and start < oldest_activity):
                 return
-            self.one_block(block, kinds.RANGES)
+            if block != current:   # done in recent_ranges
+                self.check_time()
+                self.one_block(block, kinds.RANGES)
             steps = self.state("daily_steps").get(start.isoformat())
             if steps and steps["status"] == "empty":
                 empty_blocks += 1
@@ -271,9 +290,7 @@ class Sync:
         while day >= first_day:
             self.stats["position"] = day.isoformat()
             self.stats["percent"] = min(99, round(100 * (1 - (day - first_day).days / span)))
-            if time.monotonic() > self.deadline:   # let a new run pick up today's data first
-                self.log(f"Pausing history at {day}; the next run continues")
-                return
+            self.check_time()
             if self.one_day(day, active):
                 for kind in [k for k in active if k != kinds.DAY_SUMMARY]:
                     have = self.state(kind).get(day.isoformat())
