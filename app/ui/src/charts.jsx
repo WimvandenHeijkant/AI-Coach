@@ -40,11 +40,16 @@ const Tip = ({ x, width, title, rows }) => (
   </div>
 );
 
+// A mark that can be told apart without its colour.
+export const Shape = ({ shape, x, y, r, color }) => (shape === 'square' ? <rect x={x - r * 0.9} y={y - r * 0.9} width={r * 1.8} height={r * 1.8} fill={color} />
+  : shape === 'triangle' ? <polygon points={`${x},${y - r} ${x + r},${y + r * 0.8} ${x - r},${y + r * 0.8}`} fill={color} /> : <circle cx={x} cy={y} r={r} fill={color} />);
+
 const Legend = ({ items }) => (
   <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-muted mb-2">
     {items.map((i) => (
       <span key={i.label} className="flex items-center gap-1.5">
-        <span className={i.dot ? 'w-2 h-2 rounded-full' : i.line ? 'w-3 h-0.5' : 'w-2.5 h-2.5 rounded-sm'} style={{ background: i.color }} />{i.label}
+        {i.shape ? <svg width="10" height="10" aria-hidden="true"><Shape shape={i.shape} x={5} y={5} r={4.5} color={i.color} /></svg> : i.dash ? <svg width="18" height="4" aria-hidden="true"><line x1="0" x2="18" y1="2" y2="2" stroke={i.color} strokeWidth="2" strokeDasharray="4 3" /></svg>
+          : <span className={i.dot ? 'w-2 h-2 rounded-full' : i.line ? 'w-3 h-0.5' : 'w-2.5 h-2.5 rounded-sm'} style={{ background: i.color }} />}{i.label}
       </span>
     ))}
   </div>
@@ -175,12 +180,13 @@ export function TrendChart({ points, window: size = 5, color, unit = '', digits 
 }
 
 // data: [{ key, label, title, values: { [line.id]: number | null }, band: [low, high] | null }], one per day, gaps included.
+// A line has `color`, and may have `dots`, `dash`, or `mark(d)`: a shape per day instead of a line, { label, color, shape }.
 // A day without a label gets none on the axis. Lines up with a ColumnChart of the same days.
-export function LineChart({ data, lines, band, unit = '', digits = 0, label, table = true }) {
+export function LineChart({ data, lines, band, unit = '', digits = 0, label, table = true, zero }) {
   const [ref, width] = useWidth();
   const [active, setActive] = useState(null);
   const values = data.flatMap((d) => [...lines.map((l) => d.values[l.id]), ...(band && d.band ? d.band : [])]).filter((v) => v != null);
-  const scale = ticks(Math.min(...values), Math.max(...values), 10 ** -digits);
+  const scale = ticks(Math.min(...values, ...(zero ? [0] : [])), Math.max(...values), 10 ** -digits);
   const plot = HEIGHT - TOP - BOTTOM, [low, high] = [scale.list[0], scale.list.at(-1)], step = (width - LEFT) / data.length;
   const x = (i) => LEFT + step * (i + 0.5), y = (v) => TOP + plot * (1 - (v - low) / (high - low));
   // Stretches of days without a gap, as lists of indexes.
@@ -200,7 +206,7 @@ export function LineChart({ data, lines, band, unit = '', digits = 0, label, tab
   const range = (r) => (r ? `${number(r[0], digits)}–${number(r[1], digits)}${unit}` : '–');
   return (
     <>
-      <Legend items={[...lines.map((l) => ({ ...l, line: true })), ...(band ? [band] : [])]} />
+      <Legend items={[...lines.flatMap((l) => (l.mark ? [...new Map(data.filter((d) => d.values[l.id] != null).map((d) => [l.mark(d).label, l.mark(d)])).values()] : [{ ...l, line: true }])), ...(band ? [band] : [])]} />
       <div ref={ref} className="relative" onPointerLeave={() => setActive(null)}>
         {width > 0 && (
           <svg width={width} height={HEIGHT} role="img" aria-label={`${label}. Use the arrow keys to read the values.`} tabIndex={0} className="block"
@@ -214,17 +220,20 @@ export function LineChart({ data, lines, band, unit = '', digits = 0, label, tab
             ))}
             <Grid scale={scale} y={y} width={width} unit="" />
             {labels.map((l) => <text key={l.i} x={Math.min(x(l.i), width - l.text.length * 3)} y={HEIGHT - 6} textAnchor="middle" className="fill-text-muted text-[11px]">{l.text}</text>)}
-            {lines.map((l) => stretches((v) => v.values[l.id] != null).map((part) => (
+            {lines.filter((l) => !l.mark).map((l) => stretches((v) => v.values[l.id] != null).map((part) => (
               <g key={`${l.id} ${part[0]}`}>
-                <polyline points={part.map((i) => `${x(i)},${y(data[i].values[l.id])}`).join(' ')} fill="none" stroke={l.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+                <polyline points={part.map((i) => `${x(i)},${y(data[i].values[l.id])}`).join(' ')} fill="none" stroke={l.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap={l.dash ? 'butt' : 'round'} strokeDasharray={l.dash ? '4 3' : undefined} />
                 {(l.dots || part.length === 1) && part.map((i) => <circle key={i} cx={x(i)} cy={y(data[i].values[l.id])} r="4" fill={l.color} stroke="var(--ia-surface)" strokeWidth="1.5" />)}
               </g>
+            )))}
+            {lines.filter((l) => l.mark).map((l) => data.map((v, i) => v.values[l.id] != null && (
+              <Shape key={`${l.id} ${v.key}`} {...l.mark(v)} x={x(i)} y={y(v.values[l.id])} r={Math.min(6, Math.max(2, step * 0.38))} />
             )))}
             {d && <><line x1={x(active)} x2={x(active)} y1={TOP} y2={TOP + plot} stroke="var(--ia-text-muted)" />
               {lines.map((l) => d.values[l.id] != null && <circle key={l.id} cx={x(active)} cy={y(d.values[l.id])} r="5" fill={l.color} stroke="var(--ia-surface)" strokeWidth="2" />)}</>}
           </svg>
         )}
-        {d && <Tip x={x(active)} width={width} title={d.title} rows={[...lines.map((l) => ({ ...l, value: d.values[l.id] == null ? '–' : `${number(d.values[l.id], digits)}${unit}` })),
+        {d && <Tip x={x(active)} width={width} title={d.title} rows={[...lines.map((l) => ({ ...l, ...(l.mark && d.values[l.id] != null && { color: l.mark(d).color, label: `${l.label}, ${l.mark(d).label.toLowerCase()}` }), value: d.values[l.id] == null ? '–' : `${number(d.values[l.id], digits)}${unit}` })),
           ...(band ? [{ label: band.label, value: range(d.band) }] : [])]} />}
       </div>
       {table && <details className="text-xs mt-2">

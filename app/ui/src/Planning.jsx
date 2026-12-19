@@ -35,6 +35,60 @@ export function totals(entries) {
 }
 const hours = (seconds) => seconds / 3600;
 
+// This week and the three before, the latest first: a mark per session on its day, and how much of the plan was done.
+const SHOWN = ['done', 'missed', 'planned', 'extra', 'skipped', 'unknown'];
+function PlanWeeks({ today, onOpen }) {
+  const first = addDays(monday(today), -21), last = addDays(first, 27);
+  const { data, error } = useApi(`data/planning?from=${first}&to=${last}`, 60000);
+  const entries = (data?.entries ?? []).filter((e) => SHOWN.includes(e.status)), all = totals(entries), due = all.completed + all.missed;
+  const note = [due > 0 && 'planned sessions done', all.extras > 0 && `${all.extras} extra`, all.ahead > 0 && `${all.ahead} to go`];
+  return (
+    <Card className="p-4 min-h-72">
+      <h3 className="font-semibold">Last 4 weeks</h3>
+      {error && <Notice tone="danger" className="mt-2">{error}</Notice>}
+      {data && <>
+        <p className="mb-2 mt-1"><span className="text-2xl font-semibold">{due ? `${all.completed} of ${due}` : 'No plan'}</span> <span className="text-sm text-text-muted ml-1">{note.filter(Boolean).join(' · ')}</span></p>
+        <table className="w-full text-sm tabular-nums">
+          <thead className="text-xs text-text-muted"><tr>
+            <th className="text-left font-medium py-1">Week of</th>
+            {days(first, addDays(first, 6)).map((d) => <th key={d} className="font-medium sm:w-[6%]"><span className="sm:hidden">{shortWeekday(d).slice(0, 1)}</span><span className="hidden sm:inline">{shortWeekday(d)}</span></th>)}
+            <th className="text-right font-medium">Sessions</th>
+            <th className="hidden md:table-cell text-left font-medium pl-6 w-1/4">Time from plan</th>
+            <th className="hidden md:table-cell text-right font-medium">Extra</th>
+          </tr></thead>
+          <tbody className="divide-y divide-border">
+            {[21, 14, 7, 0].map((n) => addDays(first, n)).map((week) => {
+              const list = within(entries, week, addDays(week, 6)), t = totals(list);
+              return (
+                <tr key={week} className="cursor-pointer hover:bg-surface-raised" onClick={() => onOpen(week)}>
+                  <td className="py-2.5 whitespace-nowrap"><button type="button" className="text-primary dark:text-info hover:underline">{dayMonth(week)}</button></td>
+                  {days(week, addDays(week, 6)).map((d) => (
+                    <td key={d} className={`text-center ${d === today ? 'bg-primary/10 rounded' : ''}`}>
+                      {within(list, d, d).map((e, i) => {
+                        const [icon, label, tone] = STATUS[e.status];
+                        return <span key={i} role="img" aria-label={`${label}: ${e.name}`} title={`${label}: ${e.name}`} className={`font-bold ${tone}`}>{icon}</span>;
+                      })}
+                    </td>
+                  ))}
+                  <td className="text-right whitespace-nowrap">{t.sessions ? `${t.completed} of ${t.sessions}` : '–'}</td>
+                  <td className="hidden md:table-cell pl-6">
+                    {t.planned > 0 ? <>
+                      <span>{duration(t.done)} <span className="text-text-muted">of {duration(t.planned)}</span></span>
+                      <span aria-hidden="true" className="block h-1.5 mt-1 rounded-full bg-border overflow-hidden"><span className="block h-full rounded-full bg-[var(--chart-1)]" style={{ width: `${Math.min(100, 100 * t.done / t.planned)}%` }} /></span>
+                    </> : '–'}
+                  </td>
+                  <td className="hidden md:table-cell text-right whitespace-nowrap">{t.extra ? duration(t.extra) : '–'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <p className="mt-2 text-xs text-text-muted flex flex-wrap gap-x-4">{SHOWN.filter((s) => s !== 'unknown' && s !== 'skipped' || entries.some((e) => e.status === s)).map((s) => <span key={s}><span className={`font-bold ${STATUS[s][2]}`}>{STATUS[s][0]}</span> {STATUS[s][1]}</span>)}</p>
+      </>}
+    </Card>
+  );
+}
+
 // ── planned and done ─────────────────────────────────────────────────────
 // start: the day whose week opens first.
 export function Planning({ start }) {
@@ -51,7 +105,8 @@ export function Planning({ start }) {
   const go = (next) => setPeriod((old) => ({ ...old, ...next }));
   return (
     <section className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
+      <PlanWeeks today={local} onOpen={(week) => { go({ view: 'week', day: week }); document.getElementById('plan-period').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }} />
+      <div id="plan-period" className="flex flex-wrap items-center gap-3">
         <h2 className="text-xl font-bold mr-auto">{p.title}{p.subtitle && <span className="ml-3 text-sm font-normal text-text-muted">{p.subtitle}</span>}</h2>
         <div className="flex gap-1">
           <Button aria-label={`Previous ${view}`} onClick={() => go({ day: shift(view, day, -1) })}>‹</Button>

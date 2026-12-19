@@ -67,7 +67,7 @@ function App() {
   const Page = PAGES[page][1];
   return (
     <>
-      <header className="bg-surface border-b border-border">
+      <header className="bg-surface dark:bg-black border-b border-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-wrap items-center gap-x-8">
           <span className="py-3 font-bold text-lg flex items-center gap-2">
             <svg viewBox="0 0 24 24" className="w-6 h-6 text-brand" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5" /></svg>

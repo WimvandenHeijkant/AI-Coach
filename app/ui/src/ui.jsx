@@ -27,7 +27,7 @@ export const Notice = ({ tone = 'info', children, className = '' }) => (
 );
 
 export const Card = ({ className = '', children }) => (
-  <div className={`bg-surface border border-border rounded-lg ${className}`}>{children}</div>
+  <div className={`bg-surface border border-border dark:border-transparent rounded-xl ${className}`}>{children}</div>
 );
 
 export const inputStyle = 'w-full px-3 py-2 rounded border border-border bg-surface text-text text-sm';

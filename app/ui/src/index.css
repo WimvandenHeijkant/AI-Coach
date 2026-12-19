@@ -2,7 +2,8 @@
 @custom-variant dark (&:is(.dark, .dark *));
 
 /* Design tokens taken from Identity Atlas (MIT, Copyright (c) 2025-2026 IdentityAtlas),
-   so both look the same. Change a colour here, never in a component. */
+   so both look the same. The dark colours and
+   the marks follow the Garmin Connect app. Change a colour here, never in a component. */
 :root {
   --ia-primary: #2563eb;
   --ia-primary-hover: #1d4ed8;
@@ -23,17 +24,28 @@
   --chart-2: #f47230;
   --chart-3: #00b894;
   --chart-neutral: #c4c8ce;
+  --effort-anaerobic: #8b5cf6;
+  --effort-high: #f47230;
+  --effort-low: #0891b2;
+  --mark-good: #16a34a;
+  --mark-warn: #ea580c;
+  --mark-bad: #dc2626;
+  --optimal: color-mix(in srgb, #22c55e 30%, transparent);
+  --sleep-deep: #1d4ed8;
+  --sleep-light: #60a5fa;
+  --sleep-rem: #c026d3;
+  --sleep-awake: #f0abfc;
   color-scheme: light;
 }
 .dark {
   --ia-primary: #1d4ed8;
   --ia-primary-hover: #2563eb;
-  --ia-canvas: #111827;
-  --ia-surface: #1f2937;
-  --ia-surface-raised: #374151;
-  --ia-border: #4b5563;
+  --ia-canvas: #0f0f0f;
+  --ia-surface: #242424;
+  --ia-surface-raised: #333333;
+  --ia-border: #474747;
   --ia-text: #ffffff;
-  --ia-text-muted: #9ca3af;
+  --ia-text-muted: #a3a3a3;
   --ia-brand: #a3e635;
   --ia-success: #86efac;
   --ia-warning: #fcd34d;
@@ -43,7 +55,18 @@
   --chart-1: #338ced;
   --chart-2: #e76624;
   --chart-3: #00a888;
-  --chart-neutral: #7b8492;
+  --chart-neutral: #858585;
+  --effort-anaerobic: #9b7bf0;
+  --effort-high: #e07a1f;
+  --effort-low: #1fa3b8;
+  --mark-good: #22a855;
+  --mark-warn: #f07316;
+  --mark-bad: #ef4444;
+  --optimal: color-mix(in srgb, #22c55e 38%, transparent);
+  --sleep-deep: #1f6fd6;
+  --sleep-light: #58a6ff;
+  --sleep-rem: #d12cc0;
+  --sleep-awake: #f07ad6;
   color-scheme: dark;
 }
 @theme inline {

@@ -3,6 +3,7 @@ import express, { Router } from 'express';
 import { weighIns } from '../body.js';
 import * as db from '../db/connection.js';
 import { classify, setLabel } from '../classify.js';
+import { loadHome, loadNight } from '../home.js';
 import { loadPeriod, recoveryPeriod, runningPeriod } from '../load.js';
 import { changePlan } from '../planChanges.js';
 import { loadPlan, today } from '../training.js';
@@ -80,6 +81,12 @@ export function dataRouter() {
   router.get('/weight', async (_req, res) => res.json({ today: today(), weighIns: await weighIns('0001-01-01', '9999-12-31') }));
   router.get('/load', async (req, res) => res.json(await loadPeriod(...period(req.query))));
   router.get('/recovery', async (req, res) => res.json(await recoveryPeriod(...period(req.query))));
+
+  router.get('/home', async (_req, res) => res.json(await loadHome()));
+  router.get('/night/:day', async (req, res) => {
+    const [day] = period({ from: req.params.day, to: req.params.day });
+    res.json({ night: await loadNight(day) });
+  });
 
   // Everything stored under one key: an activity id or a day.
   router.get('/records/:source/:key', async (req, res) => {

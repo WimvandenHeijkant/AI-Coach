@@ -7,6 +7,14 @@ import { addDays, loadRuns, loadTrends, today } from './training.js';
 // Garmin numbers its messages: MAINTAINING_2 is one of several texts about MAINTAINING.
 const word = (phrase) => phrase?.replace(/_\d+$/, '').toLowerCase() ?? null;
 
+// The status is the first part of a message such as MAINTAINING_AER_LOW_SHORT.
+const STATUS = /^(no_status|detraining|unproductive|overreaching|maintaining|recovery|peaking|productive|strained|paused)/;
+export const trainingStatus = (phrase) => word(phrase)?.match(STATUS)?.[1] ?? word(phrase);
+
+// Which part of the load focus an activity counts for, from the benefit Garmin gives it.
+const EFFORT = { recovery: 'lowAerobic', aerobic_base: 'lowAerobic', tempo: 'highAerobic', lactate_threshold: 'highAerobic', vo2max: 'highAerobic', anaerobic_capacity: 'anaerobic', speed: 'anaerobic' };
+export const effort = (benefit) => EFFORT[benefit] ?? 'unknown';
+
 // Per day: the load of the last 7 days (acute), the long-term load (chronic) and the range Garmin calls optimal for the acute load.
 export async function loadBalance(from, to) {
   const { rows } = await db.query(
@@ -24,7 +32,7 @@ export async function loadBalance(from, to) {
        AND d->>'calendarDate' BETWEEN $1::text AND $2::text AND json_number(d, 'acuteTrainingLoadDTO', 'dailyTrainingLoadAcute') IS NOT NULL
      -- with more than one watch, the one Garmin trains by
      ORDER BY d->>'calendarDate', (d->>'primaryTrainingDevice' = 'true') DESC NULLS LAST, r."fetchedAt" DESC`, [from, to]);
-  return rows.map((r) => ({ ...r, loadStatus: word(r.loadStatus), trainingStatus: word(r.trainingStatus) }));
+  return rows.map((r) => ({ ...r, loadStatus: word(r.loadStatus), trainingStatus: trainingStatus(r.trainingStatus) }));
 }
 
 // The load of the last 4 weeks by kind of effort, each with Garmin's target. As it was on `to`.
@@ -69,10 +77,12 @@ export async function loadNights(from, to) {
 // Exercise load per activity, with whether it was training.
 export async function exerciseLoad(from, to) {
   const { rows } = await db.query(
-    `SELECT day::text AS day, name, type, "durationSeconds"::float AS seconds, "averageHeartRate"::float AS "heartRate", "trainingLoad"::float AS load,
-            "workoutId", "aboveZone1Seconds"::float, label, "labelBy"
-     FROM "Activities" WHERE day BETWEEN $1 AND $2 ORDER BY "startTime"`, [from, to]);
-  return rows.map((a) => ({ day: a.day, name: a.name, sport: sportGroup(a.type), load: a.load ?? 0, as: classify(a).as }));
+    `SELECT a.source, a.id, a.day::text AS day, a.name, a.type, a."distanceKm"::float AS km, a."durationSeconds"::float AS seconds, a."averageHeartRate"::float AS "heartRate",
+            a."trainingLoad"::float AS load, a."workoutId", a."aboveZone1Seconds"::float, a.label, a."labelBy", lower(r.payload->>'trainingEffectLabel') AS benefit
+     FROM "Activities" a JOIN "RawRecords" r ON r.source = a.source AND r.kind = 'activity' AND r.key = a.id
+     WHERE a.day BETWEEN $1 AND $2 ORDER BY a."startTime"`, [from, to]);
+  return rows.map((a) => ({ source: a.source, id: a.id, day: a.day, name: a.name, sport: sportGroup(a.type), km: a.km, seconds: a.seconds,
+    load: a.load ?? 0, as: classify(a).as, benefit: a.benefit === 'unknown' ? null : a.benefit, effort: effort(a.benefit) }));
 }
 
 // ── for the dashboard ────────────────────────────────────────────────────
