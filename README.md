@@ -46,7 +46,7 @@ follow the steps on the **Authentication** page. The settings are in `.env`, so 
 
 - Garmin has no official API for personal use. This uses the unofficial
   [python-garminconnect](https://github.com/cyberjunky/python-garminconnect), which can break when Garmin changes something.
-- Not fetched: the food log, golf and menstrual cycle data. Add a line in
+- Not fetched: golf and menstrual cycle data. Add a line in
   `tools/crawlers/garmin/garmin_crawler/kinds.py` to fetch more.
 - The ports only listen on this machine. Turn sign-in on before publishing the GUI.
 - **Back up** the `ai-coach_postgres_data` volume, `data/files` and `.env`. None of them are in git.
@@ -57,4 +57,5 @@ follow the steps on the **Authentication** page. The settings are in `.env`, so 
 cd tools/crawlers/garmin
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
 .venv/bin/python -m pytest tests
+cd ../../../app/api && node --test   # Node 24
 ```
