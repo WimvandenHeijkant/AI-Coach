@@ -1,4 +1,4 @@
-import { Card } from './ui.jsx';
+import { Button, Card } from './ui.jsx';
 
 export const Tile = ({ label, value, children }) => (
   <Card className="p-4">
@@ -13,4 +13,9 @@ export const Section = ({ title, hint, className = '', children }) => (
     {hint && <p className="text-xs text-text-muted mt-0.5 mb-3">{hint}</p>}
     {children}
   </Card>
+);
+export const Choice = ({ label, options, value, onChange }) => (
+  <div role="group" aria-label={label} className="flex gap-1">
+    {options.map((o) => <Button key={o} variant={o === value ? 'primary' : 'subtle'} aria-pressed={o === value} onClick={() => onChange(o)}>{o}</Button>)}
+  </div>
 );

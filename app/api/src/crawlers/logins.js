@@ -1,7 +1,7 @@
 // Sign-ins in progress, in memory only: a password is handed to the worker
 // once and is never written to the database or a log.
 //
-//   requested -> checking -> (code_required -> checking) -> connected | failed
+//   (returning ->) requested -> checking -> (code_required -> checking) -> connected | failed
 const TIMEOUT_MS = 10 * 60_000;
 const logins = new Map();
 
@@ -19,8 +19,18 @@ export const loginState = (source) => {
   return login ? { state: login.state, message: login.message ?? null } : null;
 };
 
-export const requestLogin = (source, email, password) =>
-  logins.set(source, { state: 'requested', email, password, at: Date.now() });
+// credentials: { email, password }, or { code, redirectUri } from a sign-in page elsewhere
+export const requestLogin = (source, credentials) =>
+  logins.set(source, { state: 'requested', credentials, at: Date.now() });
+
+// The browser is at the sign-in page of the source. `secret` must come back with it.
+export const awaitReturn = (source, secret) => logins.set(source, { state: 'returning', secret, at: Date.now() });
+export function returned(source, secret, credentials) {
+  const login = current(source);
+  if (login?.state !== 'returning' || login.secret !== secret) return;   // not started here
+  if (credentials) requestLogin(source, credentials);
+  else logins.set(source, { state: 'failed', message: 'The sign-in was cancelled, or access was not given.', at: Date.now() });
+}
 
 export const clearLogin = (source) => logins.delete(source);
 
@@ -28,9 +38,8 @@ export const clearLogin = (source) => logins.delete(source);
 export function takeCredentials(source) {
   const login = current(source);
   if (login?.state !== 'requested') return null;
-  const { email, password } = login;
   logins.set(source, { state: 'checking', at: login.at });
-  return { email, password };
+  return login.credentials;
 }
 
 export function setLoginState(source, state, message) {

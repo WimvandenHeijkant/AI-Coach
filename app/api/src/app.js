@@ -5,6 +5,7 @@ import { createAuth } from './auth/router.js';
 import * as db from './db/connection.js';
 import { crawlerAuth } from './middleware/crawlerAuth.js';
 import { sameOrigin } from './middleware/sameOrigin.js';
+import { oauthCallback } from './crawlers/oauth.js';
 import { crawlersRouter } from './routes/crawlers.js';
 import { readMcpConfig } from './mcp/auth.js';
 import { assistantsRouter, mcpRouter } from './mcp/router.js';
@@ -33,7 +34,8 @@ export function createApp() {
   app.use('/api/status', crawlerAuth(), statusRouter());
   // For the GUI. Open to everyone who can reach this port unless AUTH_ENABLED is true.
   app.use('/api/auth', sameOrigin, auth.router);
-  app.use('/api/crawlers', sameOrigin, auth.requireUser, crawlersRouter());
+  app.use('/api/crawlers', oauthCallback(authConfig.baseUrl, auth.requireUser));
+  app.use('/api/crawlers', sameOrigin, auth.requireUser, crawlersRouter(authConfig.baseUrl));
   app.use('/api/data', sameOrigin, auth.requireUser, dataRouter());
   app.use('/api/notes', sameOrigin, auth.requireUser, notesRouter());
   app.use('/api/preferences', sameOrigin, auth.requireUser, preferencesRouter());

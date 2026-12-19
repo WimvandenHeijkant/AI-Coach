@@ -2,6 +2,7 @@
 import express, { Router } from 'express';
 import * as db from '../db/connection.js';
 import { validateConfig } from '../crawlers/config.js';
+import { authorizeUrl } from '../crawlers/oauth.js';
 import { clearLogin, loginState, requestLogin, submitCode } from '../crawlers/logins.js';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -15,7 +16,7 @@ async function load(source) {
 const running = (source) =>
   db.queryOne(`SELECT * FROM "SyncRuns" WHERE source = $1 AND status = 'running'`, [source]);
 
-export function crawlersRouter() {
+export function crawlersRouter(baseUrl) {
   const router = Router();
   router.use(express.json());
 
@@ -76,8 +77,19 @@ export function crawlersRouter() {
     }
     await load(source);
     if (await running(source)) throw fail(409, 'Stop the running sync first');
-    requestLogin(source, email.trim(), password);
+    requestLogin(source, { email: email.trim(), password });
     res.json({ ok: true });
+  });
+
+  // For a source with its own sign-in page: where to send the browser.
+  router.post('/:source/login/start', async (req, res) => {
+    const { source } = req.params;
+    const { login } = (await load(source)).manifest;
+    if (login?.type !== 'oauth') throw fail(400, 'This source signs in with an e-mail and password');
+    if (!login.clientId) throw fail(409, 'Set the client ID and secret in .env first');
+    if (!baseUrl) throw fail(409, 'Set PUBLIC_BASE_URL in .env first');
+    if (await running(source)) throw fail(409, 'Stop the running sync first');
+    res.json({ url: authorizeUrl(baseUrl, source, login) });
   });
 
   router.post('/:source/login/code', (req, res) => {

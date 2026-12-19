@@ -68,6 +68,25 @@ services:
     cap_drop: [ALL]
     pids_limit: 256
 
+  withings-worker:
+    build: ./tools/crawlers/withings
+    restart: unless-stopped
+    environment:
+      WEB_API_URL: "http://web:3001/api"
+      CRAWLER_API_KEY: "${CRAWLER_API_KEY}"
+      TZ: "${TZ:-Europe/Amsterdam}"
+      # Your own application at developer.withings.com; see Crawlers > Withings > Connect.
+      WITHINGS_CLIENT_ID: "${WITHINGS_CLIENT_ID:-}"
+      WITHINGS_CLIENT_SECRET: "${WITHINGS_CLIENT_SECRET:-}"
+    volumes:
+      - withings_tokens:/data/tokens
+    depends_on:
+      web: { condition: service_healthy }
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    pids_limit: 128
+
 volumes:
   postgres_data:
   garmin_tokens:
+  withings_tokens:

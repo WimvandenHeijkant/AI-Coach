@@ -6,6 +6,7 @@ import { addDays, dayMonth, days, daysBetween, monday, monthName, period, shift,
 import { duration, number, words } from './format.js';
 import { CountsAs } from './CountsAs.jsx';
 import { LoadAndRecovery } from './LoadAndRecovery.jsx';
+import { Weight } from './Weight.jsx';
 import { Section, Tile } from './tiles.jsx';
 import { Button, Card, Notice } from './ui.jsx';
 
@@ -41,6 +42,7 @@ export default function DashboardPage() {
     <div className="space-y-6">
       <LoadAndRecovery />
       <Planning />
+      <Weight />
       {error && <Notice tone="danger">{error}</Notice>}
       {trends && <Trends {...trends} />}
     </div>

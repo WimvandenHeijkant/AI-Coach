@@ -3,18 +3,13 @@ import { useApi } from './api.js';
 import { ColumnChart, LineChart } from './charts.jsx';
 import { addDays, addMonths, dayMonth, days, monday, monthName, shortWeekday } from './dates.js';
 import { duration, number, words } from './format.js';
-import { Section, Tile } from './tiles.jsx';
-import { Button, Notice } from './ui.jsx';
+import { Choice, Section, Tile } from './tiles.jsx';
+import { Notice } from './ui.jsx';
 
 const BAND = 'color-mix(in srgb, var(--chart-neutral) 35%, transparent)';
 const RANGES = { '4 weeks': 28, '3 months': 91, '12 months': 365 };
 const average = (list) => (list.length ? list.reduce((n, v) => n + v, 0) / list.length : null);
 
-const Choice = ({ label, options, value, onChange }) => (
-  <div role="group" aria-label={label} className="flex gap-1">
-    {options.map((o) => <Button key={o} variant={o === value ? 'primary' : 'subtle'} aria-pressed={o === value} onClick={() => onChange(o)}>{o}</Button>)}
-  </div>
-);
 const None = ({ children }) => <p className="text-sm text-text-muted">{children}</p>;
 
 export function LoadAndRecovery() {
@@ -127,31 +122,39 @@ function Focus({ focus }) {
 }
 
 // ── recovery ─────────────────────────────────────────────────────────────
-const NIGHTS = { '7 nights': 7, '4 weeks': 28 };
+const NIGHTS = { '7 nights': 7, '4 weeks': 28, '3 months': 91, '12 months': 365 };
+const mean = (list, key) => average(list.map((n) => n[key]).filter((v) => v != null));
+// A year of nights does not fit in a chart: one point per week, the average of its nights.
+const perWeek = (list) => [...new Set(list.map((n) => monday(n.day)))].map((w) => {
+  const nights = list.filter((n) => monday(n.day) === w);
+  return { day: w, ...Object.fromEntries(['sleepScore', 'sleepSeconds', 'hrv', 'hrvLow', 'hrvHigh'].map((k) => [k, mean(nights, k)])) };
+});
 
 function Recovery({ today, nights }) {
   const [range, setRange] = useState('7 nights');
   const count = NIGHTS[range], byDay = new Map(nights.map((n) => [n.day, n]));
   const list = days(addDays(today, 1 - count), today).map((d) => ({ day: d, ...byDay.get(d) }));
-  const base = (n) => ({ key: n.day, title: `Night to ${shortWeekday(n.day)} ${dayMonth(n.day)}`, label: count === 7 ? shortWeekday(n.day) : dayMonth(n.day) });
+  const weekly = range === '12 months', shown = weekly ? perWeek(list) : list;
+  const base = (n) => ({ key: n.day, title: weekly ? `Week of ${dayMonth(n.day)} ${n.day.slice(0, 4)}` : `Night to ${shortWeekday(n.day)} ${dayMonth(n.day)}`, label: count === 7 ? shortWeekday(n.day) : dayMonth(n.day) });
   const scores = list.map((n) => n.sleepScore).filter((v) => v != null), latest = list.findLast((n) => n.hrvStatus);
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <div className="mr-auto"><h2 className="text-xl font-bold">Recovery</h2>
-          <p className="text-sm text-text-muted">Sleep and heart rate variability (HRV) of the same nights, under the day you woke up.</p></div>
+          <p className="text-sm text-text-muted">Sleep and heart rate variability (HRV) of the same nights, {weekly ? 'averaged per week' : 'under the day you woke up'}.</p></div>
         <Choice label="Period for recovery" options={Object.keys(NIGHTS)} value={range} onChange={setRange} />
       </div>
       <div className="grid lg:grid-cols-2 gap-4">
         <Section title="Sleep score" hint={scores.length ? `${number(average(scores))} on average. Garmin calls 80 and up good.` : 'Out of 100.'}>
-          {scores.length ? <ColumnChart label="Sleep score per night" unit="" digits={0} groups={[[{ id: 'score', label: 'Sleep score', color: 'var(--chart-1)' }]]}
-            data={list.map((n) => ({ ...base(n), seconds: n.sleepSeconds, values: { score: n.sleepScore } }))}
+          {scores.length ? <ColumnChart label={`Sleep score per ${weekly ? 'week' : 'night'}`} unit="" digits={0} groups={[[{ id: 'score', label: 'Sleep score', color: 'var(--chart-1)' }]]}
+            data={shown.map((n) => ({ ...base(n), seconds: n.sleepSeconds, values: { score: n.sleepScore } }))}
             details={(d) => (d.seconds ? [{ label: 'asleep', value: duration(d.seconds) }] : [])} /> : <None>No sleep in these nights yet.</None>}
         </Section>
         <Section title="Heart rate variability" hint={latest ? `Garmin’s verdict: ${words(latest.hrvStatus).toLowerCase()}. It compares the 7-day average with your normal range.` : 'Milliseconds, average of the night.'}>
-          {list.some((n) => n.hrv != null) ? <LineChart label="Heart rate variability per night" unit=" ms" band={{ label: 'Your normal range', color: BAND }}
-            lines={[{ id: 'night', label: 'Night', color: 'var(--chart-3)', dots: true }, { id: 'week', label: '7-day average', color: 'var(--chart-1)' }]}
-            data={list.map((n) => ({ ...base(n), values: { night: n.hrv, week: n.hrvWeek }, band: n.hrvLow != null && n.hrvHigh != null ? [n.hrvLow, n.hrvHigh] : null }))} />
+          {list.some((n) => n.hrv != null) ? <LineChart label={`Heart rate variability per ${weekly ? 'week' : 'night'}`} unit=" ms" band={{ label: 'Your normal range', color: BAND }}
+            lines={weekly ? [{ id: 'night', label: 'Average of the week', color: 'var(--chart-3)' }]
+              : [{ id: 'night', label: 'Night', color: 'var(--chart-3)', dots: count <= 28 }, { id: 'week', label: '7-day average', color: 'var(--chart-1)' }]}
+            data={shown.map((n) => ({ ...base(n), values: { night: n.hrv, week: n.hrvWeek }, band: n.hrvLow != null && n.hrvHigh != null ? [n.hrvLow, n.hrvHigh] : null }))} />
             : <None>No HRV in these nights yet.</None>}
         </Section>
       </div>

@@ -1,7 +1,7 @@
 # AI Coach
 
 A local copy of your own training and health data, as the base for a custom UI and an MCP server.
-Garmin comes first; Withings and personal notes will follow in the same database.
+Garmin and Withings, together with your own notes, in one database.
 
 ## How it works
 
@@ -10,8 +10,9 @@ Same shape as [Identity Atlas](https://github.com/Fortigi/IdentityAtlas):
 | Container | What it does |
 |---|---|
 | `postgres` | The database |
-| `web` | Node.js API and React GUI. Owns the database and runs the migrations. The MCP server will be added here |
+| `web` | Node.js API and React GUI. Owns the database and runs the migrations. Also the MCP server |
 | `garmin-worker` | Python crawler. Reads Garmin Connect and stores everything through the API |
+| `withings-worker` | Python crawler for weight and body composition, with the official Withings API |
 
 Every answer from Garmin is stored unchanged in `RawRecords`. Original activity files, including the
 GPS track, are in `data/files/garmin/activity_file/`. Nothing is ever written to Garmin.
@@ -28,6 +29,13 @@ Open the GUI on port 3001 and go to **Crawlers → Garmin Connect → Connect**.
 
 The first sync goes back through your whole history, newest first, and can take many hours because requests are
 spaced out. It continues by itself after a restart. Schedule, start of the history and what to fetch are under **Settings**.
+
+## Withings
+
+Withings needs an application of your own, which is free. **Crawlers → Withings → Connect** shows the steps. The settings are
+`WITHINGS_CLIENT_ID` and `WITHINGS_CLIENT_SECRET` in `.env`, and `PUBLIC_BASE_URL` must be set, because Withings sends you back there.
+The tokens stay in the `withings_tokens` volume. Only measurements, devices and goals are read; activity and sleep come from Garmin.
+Withings accounts made after 12 October 2026 may need Withings+ to share data. A weigh-in that you delete at Withings stays here.
 
 ## Sign-in
 
@@ -88,6 +96,6 @@ an assistant reads goes to its supplier. `OIDC_REQUIRED_GROUP` applies here too.
 ```bash
 cd tools/crawlers/garmin
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
-.venv/bin/python -m pytest tests
+.venv/bin/python -m pytest tests   # the same in tools/crawlers/withings
 cd ../../../app/api && node --test   # Node 24
 ```

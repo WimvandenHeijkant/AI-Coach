@@ -6,6 +6,7 @@ import { addDays, loadPlan, loadTrends, today } from '../training.js';
 import * as db from '../db/connection.js';
 import { addNote, newNote, notesBetween, noteUpdate, openNotes, updateNote } from '../notes.js';
 import { classify, setLabel } from '../classify.js';
+import { bodyMeasurements, weighIns } from '../body.js';
 import { exerciseLoad, loadBalance, loadFocus, loadNights } from '../load.js';
 import { changePlan, planChange } from '../planChanges.js';
 import { sportGroup } from '../sports.js';
@@ -13,7 +14,7 @@ import { HIDDEN_KINDS, shorten, withoutPrivate } from './private.js';
 
 const MAX_CHARS = 60_000;   // about 15,000 tokens: more only crowds the conversation
 
-export const INSTRUCTIONS = `AI Coach holds the training and health data of one person, the user: activities, planned workouts from TrainingPeaks, sleep, heart rate variability, resting heart rate, stress and more, copied from Garmin, and the user's own notes. Measured data is read-only; notes you can add and update.
+export const INSTRUCTIONS = `AI Coach holds the training and health data of one person, the user: activities, planned workouts from TrainingPeaks, sleep, heart rate variability, resting heart rate, stress and more, copied from Garmin, weight and body composition from Withings, and the user's own notes. Measured data is read-only; notes you can add and update.
 - Start with get_overview: it gives today's date, the current state, the notes that matter now and how far back the data goes.
 - If get_overview has followUpsDue, ask about them early in the conversation, kindly and one at a time, for example whether the user feels better. Then record the answer with update_note: close it when it is over (with toDay), or set a new followUpOn when it is not.
 - When the user tells you how they feel or why training went differently (illness, injury, stress, sleep, travel, how a session felt), save it with add_note and tell them in one line what you saved. Save what they said, not your conclusions. If something is unfinished, set followUpOn. Check the notes first: add to an existing one with update_note rather than making a second about the same thing.
@@ -98,14 +99,14 @@ export const TOOLS = [
     input: {},
     async run() {
       const now = today(), weekAgo = addDays(now, -6), before = addDays(now, -34);
-      const [plan, daily, coverage, sync, latest, notes, open, balance] = await Promise.all([
+      const [plan, daily, coverage, sync, latest, notes, open, balance, weights] = await Promise.all([
         loadPlan(before, addDays(now, 21)),
         db.query(`${DAILY} WHERE day >= $1 ORDER BY "DailyValues".day`, [before]),
         db.queryOne(`SELECT (SELECT count(*)::int FROM "Activities") AS activities, (SELECT min(day)::text FROM "Activities") AS "activitiesFrom",
                             (SELECT min(day)::text FROM "DailyValues") AS "dailyValuesFrom"`),
         db.queryOne('SELECT status, "startedAt", "finishedAt" FROM "SyncRuns" ORDER BY id DESC LIMIT 1'),
         db.queryOne(`SELECT max("fetchedAt") AS at FROM "RawRecords" WHERE status = 'ok'`),
-        notesBetween(before, addDays(now, 21), 30), openNotes(), loadBalance(weekAgo, now),
+        notesBetween(before, addDays(now, 21), 30), openNotes(), loadBalance(weekAgo, now), weighIns(addDays(now, -90), now),
       ]);
       const average = (rows) => Object.fromEntries(['sleepHours', 'sleepScore', 'hrvMs', 'restingHeartRateBpm', 'averageStress'].map((k) => {
         const values = rows.map((r) => r[k]).filter((v) => v != null);
@@ -120,6 +121,11 @@ export const TOOLS = [
         last7Days: { training: totals(between(weekAgo, now).filter((e) => e.status !== 'planned')), averages: { days: recent.length, ...average(recent) } },
         fourWeeksBefore: { training: totals(between(before, addDays(weekAgo, -1))), averages: { days: earlier.length, ...average(earlier) } },
         trainingLoad: balance.length ? balanceRow(balance.at(-1)) : null,
+        weight: weights.length ? { latest: tidy(weights.at(-1)),
+          averageKg: Object.fromEntries([['last7Days', weekAgo, now], ['fourWeeksBefore', before, addDays(weekAgo, -1)]].map(([name, from, to]) => {
+            const list = weights.filter((w) => w.day >= from && w.day <= to);
+            return [name, list.length ? round(sum(list, (w) => w.weightKg) / list.length) : null];
+          })) } : null,
         todayValues: tidy(daily.rows.find((r) => r.day === now) ?? {}),
         comingUp: plan.entries.filter((e) => e.day >= now && ['planned', 'other'].includes(e.status)).map(planEntry),
       };
@@ -212,6 +218,12 @@ export const TOOLS = [
     },
   },
   {
+    name: 'get_body_measurements', title: 'Weight and body composition',
+    description: 'Weigh-ins from the Withings scale, newest first: weight, fat, muscle, water and bone mass where measured, and blood pressure if there is any. Weight moves 1 to 2 kg from day to day with water and food, and the body composition is an estimate, so compare averages of a week or more. At most 400 rows.',
+    input: { from: day.optional(), to: day.optional(), limit: z.number().int().min(1).max(400).default(100) },
+    run: async ({ from = '0001-01-01', to = '9999-12-31', limit }) => ({ measurements: (await bodyMeasurements(from, to, limit)).map(tidy) }),
+  },
+  {
     name: 'get_training_load', title: 'Training load and load focus',
     description: 'Per day: acute load (Garmin\'s load of about the last 7 days), chronic load (the long-term load), the range Garmin calls optimal for the acute load, their ratio and the training status; and the exercise load of that day, for training and for movement. Also the current load focus: the load of the last 4 weeks that was anaerobic, high aerobic and low aerobic, each with its target range. At most 400 days.',
     input: range,
@@ -278,7 +290,7 @@ export const TOOLS = [
   },
   {
     name: 'list_data_types', title: 'Everything that is stored',
-    description: 'Every kind of Garmin data that is stored, with the number of records and the days they cover. Use it when the other tools do not have what you need, such as VO2max, training readiness, race predictions, personal records, weight or heart rate zones. Then call get_records.',
+    description: 'Every kind of Garmin and Withings data that is stored, with the number of records and the days they cover. Use it when the other tools do not have what you need, such as VO2max, training readiness, race predictions, personal records or heart rate zones. Then call get_records.',
     input: {},
     async run() {
       const { rows } = await db.query(`SELECT kind, count(*)::int AS records, min(day)::text AS "firstDay", max(day)::text AS "lastDay"
@@ -288,7 +300,7 @@ export const TOOLS = [
   },
   {
     name: 'get_records', title: 'Stored records of one type',
-    description: 'Records of one type from list_data_types as Garmin sent them, newest first. Types that cover a period (such as training_readiness or max_metrics) have one record per 28 days, under its first day; look 28 days further back for those. For activities use get_activity. Locations and personal details are left out.',
+    description: 'Records of one type from list_data_types as Garmin or Withings sent them, newest first. Types that cover a period (such as training_readiness or max_metrics) have one record per 28 days, under its first day; look 28 days further back for those. For activities use get_activity. Locations and personal details are left out.',
     input: { kind: z.string(), from: day.optional(), to: day.optional(), limit: z.number().int().min(1).max(50).default(5) },
     async run({ kind, from = '0001-01-01', to = '9999-12-31', limit }) {
       if (HIDDEN_KINDS.has(kind)) throw explain('This type holds personal details or locations and is not available here.');

@@ -77,7 +77,7 @@ export async function exerciseLoad(from, to) {
 // A year, for the dashboard.
 export async function loadAndRecovery() {
   const now = today(), since = addDays(now, -366);
-  const [balance, focus, nights, exercise, limits] = await Promise.all([loadBalance(since, now), loadFocus(), loadNights(addDays(now, -27), now),
+  const [balance, focus, nights, exercise, limits] = await Promise.all([loadBalance(since, now), loadFocus(), loadNights(since, now),
     exerciseLoad(since, now), db.queryOne('SELECT min(day)::text AS "syncedFrom" FROM "Activities"')]);
   return { ...limits, today: now, balance, focus, nights, exercise };
 }

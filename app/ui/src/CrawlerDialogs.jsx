@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
+import { Code } from './Auth.jsx';
 import { Badge, Button, Field, Modal, Notice, inputStyle } from './ui.jsx';
 
 // E-mail and password, then a code if Garmin asks for one.
@@ -76,6 +77,34 @@ export function ConnectDialog({ crawler, reload, onClose }) {
   );
 }
 
+// A source with its own sign-in page: first the settings in .env, then off to that page.
+export function OAuthDialog({ crawler, onClose }) {
+  const { source, name, manifest } = crawler;
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const here = new URL('.', window.location.href).href.split(/[?#]/)[0];
+  const go = async () => {
+    setBusy(true);
+    try { window.location.assign((await api(`crawlers/${source}/login/start`, { method: 'POST' })).url); } catch (e) { setError(e.message); setBusy(false); }
+  };
+  const ready = Boolean(manifest.login.clientId);
+  return (
+    <Modal title={`Connect ${name}`} onClose={onClose}>
+      {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
+      {ready ? <p className="text-sm">You sign in at {name} and choose there what AI Coach may read. Your password does not come here.</p> : (
+        <ol className="list-decimal pl-5 space-y-3 text-sm">
+          <li>Open the <a className="text-primary dark:text-info hover:underline" href="https://developer.withings.com/dashboard/" target="_blank" rel="noreferrer">Withings developer dashboard</a>, sign in with your Withings account and create an application for the <b>Public API</b>.</li>
+          <li>Enter this callback URL:<br /><Code>{`${here}api/crawlers/${source}/callback`}</Code></li>
+          <li>On the host, add these lines to <Code>.env</Code>:
+            <pre className="mt-2 p-3 bg-canvas border border-border rounded text-xs overflow-x-auto">{'WITHINGS_CLIENT_ID=<client ID>\nWITHINGS_CLIENT_SECRET=<client secret>'}</pre></li>
+          <li>Apply it with <Code>docker compose up -d</Code>, then open this window again.</li>
+        </ol>
+      )}
+      <Buttons><Button onClick={onClose}>{ready ? 'Cancel' : 'Close'}</Button>{ready && <Button variant="primary" onClick={go} disabled={busy}>Continue to {name}</Button>}</Buttons>
+    </Modal>
+  );
+}
+
 const INTERVALS = [1, 3, 6, 12, 24];
 
 export function SettingsDialog({ crawler, reload, onClose }) {
@@ -115,7 +144,7 @@ export function SettingsDialog({ crawler, reload, onClose }) {
               ))}
             </select>
           </Field>
-          <Field label="History from" hint="Leave empty to go back as far as Garmin has data.">
+          <Field label="History from" hint="Leave empty to go back as far as there is data.">
             <input className={inputStyle} type="date" value={config.historyFrom ?? ''}
               onChange={(e) => setConfig({ ...config, historyFrom: e.target.value || null })} />
           </Field>

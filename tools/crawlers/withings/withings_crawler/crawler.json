@@ -1,0 +1,12 @@
+{
+  "type": "withings",
+  "displayName": "Withings",
+  "login": { "type": "oauth", "scope": "user.info,user.metrics" },
+  "groups": [
+    { "id": "measurements", "label": "Weight and body composition", "required": true,
+      "description": "Every weigh-in with fat, muscle, water and bone mass, as far as your scale measures them. Also blood pressure and other measurements in your Withings account.",
+      "kinds": ["measurement"] },
+    { "id": "account", "label": "Devices and goals", "description": "Your Withings devices with their battery level, and your target weight.",
+      "kinds": ["withings_devices", "withings_goals"] }
+  ]
+}

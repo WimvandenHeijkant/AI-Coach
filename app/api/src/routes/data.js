@@ -1,5 +1,6 @@
 // Read side for the GUI: readable lists, and the raw record behind any of them.
 import express, { Router } from 'express';
+import { weighIns } from '../body.js';
 import * as db from '../db/connection.js';
 import { classify, setLabel } from '../classify.js';
 import { loadAndRecovery } from '../load.js';
@@ -60,6 +61,7 @@ export function dataRouter() {
   });
 
   router.get('/trends', async (_req, res) => res.json(await loadTrends()));
+  router.get('/weight', async (_req, res) => res.json({ today: today(), weighIns: await weighIns('0001-01-01', '9999-12-31') }));
   router.get('/load', async (_req, res) => res.json(await loadAndRecovery()));
 
   // Everything stored under one key: an activity id or a day.

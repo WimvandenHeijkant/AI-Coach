@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { api, useApi } from './api.js';
-import { ConnectDialog, SettingsDialog } from './CrawlerDialogs.jsx';
+import { ConnectDialog, OAuthDialog, SettingsDialog } from './CrawlerDialogs.jsx';
 import { day, duration, moment, number, words } from './format.js';
 import { Badge, Button, Card, Notice, Table } from './ui.jsx';
 
 const RUN_STATUS = {
   running: ['info', 'Running'], completed: ['success', 'Completed'], stopped: ['neutral', 'Stopped'],
-  rate_limited: ['warning', 'Paused by Garmin'], auth_required: ['danger', 'Sign-in needed'],
+  rate_limited: ['warning', 'Paused by the source'], auth_required: ['danger', 'Sign-in needed'],
   failed: ['danger', 'Failed'], interrupted: ['neutral', 'Interrupted'],
 };
 const RunBadge = ({ status }) => <Badge tone={RUN_STATUS[status][0]}>{RUN_STATUS[status][1]}</Badge>;
@@ -22,6 +22,8 @@ const PHASE = {
   snapshots: () => 'Fetching profile, records and devices',
   activities: (s) => `Fetching activities${s.activitiesChecked ? `: ${number(s.activitiesChecked)} checked` : ''}`,
   ranges: (s) => `Looking for the start of your history${s.position ? `: ${day(s.position)}` : ''}`,
+  measurements: () => 'Fetching measurements',
+  account: () => 'Fetching devices and goals',
   older_days: (s) => `Working back through your history${s.position ? `: ${day(s.position)}` : ''}`,
 };
 
@@ -32,7 +34,7 @@ export default function CrawlersPage() {
       <h1 className="text-2xl font-bold mb-6">Crawlers</h1>
       {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
       {data?.length === 0 && <Notice>No crawler has registered yet. This takes a few seconds after starting.</Notice>}
-      {data?.map((c) => <Crawler key={c.source} crawler={c} reload={reload} />)}
+      <div className="space-y-12">{data?.map((c) => <Crawler key={c.source} crawler={c} reload={reload} />)}</div>
     </>
   );
 }
@@ -52,7 +54,8 @@ function Crawler({ crawler, reload }) {
     if (window.confirm(`Disconnect ${name}? Syncing stops. Data that was already fetched is kept.`)) act('disconnect');
   };
   const close = () => setDialog(null);
-  const connected = connection !== 'disconnected';
+  const connected = connection !== 'disconnected', oauth = crawler.manifest.login?.type === 'oauth';
+  const Connect = oauth ? OAuthDialog : ConnectDialog;
 
   return (
     <section className="space-y-6">
@@ -76,7 +79,9 @@ function Crawler({ crawler, reload }) {
           </div>
         </div>
         {error && <Notice tone="danger" className="mt-4">{error}</Notice>}
-        {!online && <Notice tone="warning" className="mt-4">The worker is not responding. Check the garmin-worker container.</Notice>}
+        {oauth && ['requested', 'checking'].includes(crawler.login?.state) && <Notice className="mt-4">Connecting…</Notice>}
+        {oauth && crawler.login?.state === 'failed' && <Notice tone="danger" className="mt-4">{crawler.login.message}</Notice>}
+        {!online && <Notice tone="warning" className="mt-4">The worker is not responding. Check the {source}-worker container.</Notice>}
         {!running && lastRun?.message && <Notice tone={RUN_STATUS[lastRun.status][0] === 'warning' ? 'warning' : 'danger'} className="mt-4">{lastRun.message}</Notice>}
         {running && <Progress run={lastRun} />}
       </Card>
@@ -84,7 +89,7 @@ function Crawler({ crawler, reload }) {
       {details.error && <Notice tone="danger">{details.error}</Notice>}
       {details.data && <Coverage crawler={crawler} details={details.data} />}
       {details.data && <Runs runs={details.data.runs} />}
-      {dialog === 'connect' && <ConnectDialog crawler={crawler} reload={reload} onClose={close} />}
+      {dialog === 'connect' && <Connect crawler={crawler} reload={reload} onClose={close} />}
       {dialog === 'settings' && <SettingsDialog crawler={crawler} reload={reload} onClose={close} />}
     </section>
   );
@@ -103,7 +108,7 @@ function Progress({ run }) {
           <div className="bg-primary h-2.5 rounded-full transition-all duration-500" style={{ width: `${Math.max(percent, 2)}%` }} />
         </div>
       )}
-      <p className="mt-2 text-xs">{number(stats.stored)} records and {number(stats.files)} recordings fetched in this run. Last update {moment(run.updatedAt)}.</p>
+      <p className="mt-2 text-xs">{number(stats.stored)} records{stats.files > 0 && ` and ${number(stats.files)} recordings`} fetched in this run. Last update {moment(run.updatedAt)}.</p>
     </div>
   );
 }
@@ -143,7 +148,7 @@ const Runs = ({ runs }) => (
       { label: 'Status', render: (r) => <RunBadge status={r.status} /> },
       { label: 'Duration', right: true, render: (r) => duration((new Date(r.finishedAt ?? r.updatedAt) - new Date(r.startedAt)) / 1000) },
       { label: 'Records', right: true, render: (r) => number(r.stats.stored) },
-      { label: 'Recordings', right: true, render: (r) => number(r.stats.files) },
+      ...(runs.some((r) => r.stats.files > 0) ? [{ label: 'Recordings', right: true, render: (r) => number(r.stats.files) }] : []),
       { label: 'Failed', right: true, render: (r) => number(r.stats.errors) },
     ]} />
   </div>
