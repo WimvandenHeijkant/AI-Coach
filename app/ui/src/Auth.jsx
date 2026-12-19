@@ -18,7 +18,7 @@ export function SignIn() {
   );
 }
 
-const Code = ({ children }) => <code className="px-1 py-0.5 rounded bg-surface-raised border border-border text-xs break-all">{children}</code>;
+export const Code = ({ children }) => <code className="px-1 py-0.5 rounded bg-surface-raised border border-border text-xs break-all">{children}</code>;
 
 // Read-only on purpose, as in Identity Atlas: the settings are in .env on the host.
 export function AuthPage({ auth }) {

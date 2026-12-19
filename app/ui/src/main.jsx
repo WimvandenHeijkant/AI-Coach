@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api } from './api.js';
+import AssistantsPage from './AssistantsPage.jsx';
 import CrawlersPage from './CrawlersPage.jsx';
 import DashboardPage from './DashboardPage.jsx';
 import { AuthPage, SignIn } from './Auth.jsx';
@@ -13,6 +14,7 @@ const PAGES = {
   activities: ['Activities', ActivitiesPage],
   daily: ['Daily values', DailyPage],
   crawlers: ['Crawlers', CrawlersPage],
+  assistants: ['AI assistants', AssistantsPage],
   authentication: ['Authentication', AuthPage],
 };
 const fromHash = () => (PAGES[window.location.hash.slice(1)] ? window.location.hash.slice(1) : 'dashboard');

@@ -39,6 +39,9 @@ services:
       OIDC_CLIENT_SECRET: "${OIDC_CLIENT_SECRET:-}"
       OIDC_REQUIRED_GROUP: "${OIDC_REQUIRED_GROUP:-}"
       PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-}"
+      # MCP server for AI assistants; off until both are set. See the AI assistants page.
+      MCP_OIDC_ISSUER: "${MCP_OIDC_ISSUER:-}"
+      MCP_OIDC_CLIENT_ID: "${MCP_OIDC_CLIENT_ID:-}"
     ports:
       - "127.0.0.1:${WEB_PORT:-3001}:3001"
     volumes:

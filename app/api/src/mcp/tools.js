@@ -1,0 +1,233 @@
+// What an AI assistant can ask. Every tool only reads.
+// A tool is { name, title, description, input (zod), run(args) -> object }.
+import { z } from 'zod';
+import { addDays, loadPlan, loadTrends, today } from '../training.js';
+import * as db from '../db/connection.js';
+import { sportGroup } from '../planning.js';
+import { HIDDEN_KINDS, shorten, withoutPrivate } from './private.js';
+
+const MAX_CHARS = 60_000;   // about 15,000 tokens: more only crowds the conversation
+
+export const INSTRUCTIONS = `AI Coach holds the training and health data of one person, the user: activities, planned workouts from TrainingPeaks, sleep, heart rate variability, resting heart rate, stress and more, copied from Garmin. Everything here is read-only.
+- Start with get_overview: it gives today's date, the current state and how far back the data goes.
+- The history is still being copied, newest first. Before "activitiesFrom" data is missing, which is not the same as no training. Say so when it matters.
+- Planned versus done: "missed" means no activity was found for it. The user may have done it on another day without starting the workout on the watch, so ask before drawing conclusions. "extra" means done without a plan, "unknown" means not copied yet.
+- Days are the user's local days, weeks start on Monday. Units are in the field names.
+- Answer in the user's language. This is training data, not a diagnosis: for complaints or odd values, point to a doctor.`;
+
+const explain = (message) => Object.assign(new Error(message), { explain: true });
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('Day as YYYY-MM-DD');
+const range = { from: day, to: day };
+function checkRange({ from, to }, most) {
+  const days = (Date.parse(to) - Date.parse(from)) / 86400e3;
+  if (!(days >= 0)) throw explain('"from" must be a valid day on or before "to".');
+  if (days > most) throw explain(`Ask for at most ${most} days at a time.`);
+}
+const round = (v, digits = 1) => (v == null ? null : Math.round(v * 10 ** digits) / 10 ** digits);
+const minutes = (seconds) => (seconds == null ? null : Math.round(seconds / 60));
+const sum = (list, value) => list.reduce((n, x) => n + (value(x) ?? 0), 0);
+// Columns like numeric arrive as text; leave out what was not measured.
+const tidy = (row) => Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null));
+
+const DAILY = `SELECT day::text AS day, steps::float, "restingHeartRate"::float AS "restingHeartRateBpm", hrv::float AS "hrvMs",
+  round("sleepSeconds" / 3600, 2)::float AS "sleepHours", "sleepScore"::float, stress::float AS "averageStress",
+  "bodyBatteryHigh"::float, "bodyBatteryLow"::float, "moderateMinutes"::float, "vigorousMinutes"::float FROM "DailyValues"`;
+const ACTIVITY = `SELECT id, day::text AS day, "startTime", name, type, round("durationSeconds" / 60)::float AS "durationMinutes",
+  round("distanceKm", 2)::float AS "distanceKm", round("elevationGain")::float AS "elevationGainM", "averageHeartRate"::float AS "averageHeartRateBpm",
+  "maxHeartRate"::float AS "maxHeartRateBpm", "averagePower"::float AS "averagePowerW", "normalizedPower"::float AS "normalizedPowerW",
+  round("trainingLoad")::float AS "trainingLoad", calories::float FROM "Activities"`;
+
+function totals(entries) {
+  const plan = entries.filter((e) => e.status !== 'extra'), count = (s) => plan.filter((e) => e.status === s).length;
+  const done = entries.flatMap((e) => e.activities), seconds = (list) => minutes(sum(list.flatMap((e) => e.activities), (a) => a.seconds));
+  return {
+    sessionsPlanned: plan.length, sessionsDone: count('done'), sessionsMissed: count('missed'), sessionsAhead: count('planned'), sessionsUnknown: count('unknown'),
+    plannedMinutes: minutes(sum(plan, (e) => e.plannedSeconds)), doneFromPlanMinutes: seconds(plan),
+    extraActivities: entries.length - plan.length, extraMinutes: seconds(entries.filter((e) => e.status === 'extra')),
+    distanceKm: round(sum(done, (a) => a.km)), trainingLoad: Math.round(sum(done, (a) => a.load)),
+  };
+}
+const planEntry = (e) => tidy({
+  day: e.day, status: e.status, sport: e.sport, name: e.name, plannedDay: e.plannedDay === e.day ? null : e.plannedDay,
+  plannedMinutes: minutes(e.plannedSeconds),
+  activities: e.activities.length ? e.activities.map((a) => tidy({ id: a.id, name: a.name, type: a.type, minutes: minutes(a.seconds),
+    distanceKm: a.km ? round(a.km, 2) : null, averageHeartRateBpm: a.heartRate, trainingLoad: round(a.load, 0) })) : null,
+});
+const monday = (d) => addDays(d, -((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7));
+
+// Averages the points of a chart down to at most `most` rows.
+function thin({ columns, rows }, most) {
+  const size = Math.ceil(rows.length / most);
+  const mean = (part, c) => {
+    const values = part.map((r) => r[c]).filter((v) => v != null);
+    return values.length ? round(sum(values, (v) => v) / values.length, 2) : null;
+  };
+  return { columns, rows: Array.from({ length: Math.ceil(rows.length / size) }, (_, i) => columns.map((_c, c) => mean(rows.slice(i * size, (i + 1) * size), c))) };
+}
+const SERIES = ['sumDuration', 'sumDistance', 'directHeartRate', 'directSpeed', 'directGradeAdjustedSpeed', 'directPower', 'directElevation',
+  'directRunCadence', 'directDoubleCadence', 'directBikeCadence', 'directGroundContactTime', 'directRespirationRate', 'directPerformanceCondition', 'directAirTemperature'];
+const PARTS = {
+  details: 'activity_detail', laps: 'activity_splits', heartRateZones: 'activity_hr_zones', powerZones: 'activity_power_zones',
+  weather: 'activity_weather', exerciseSets: 'activity_exercise_sets', workout: 'activity_workouts', series: 'activity_series',
+};
+
+export const TOOLS = [
+  {
+    name: 'get_overview', title: 'Overview',
+    description: 'The current state: today, the last 7 days of training and recovery against the 4 weeks before, what is planned next, and how far back the data goes. Call this first.',
+    input: {},
+    async run() {
+      const now = today(), weekAgo = addDays(now, -6), before = addDays(now, -34);
+      const [plan, daily, coverage, sync, latest] = await Promise.all([
+        loadPlan(before, addDays(now, 21)),
+        db.query(`${DAILY} WHERE day >= $1 ORDER BY "DailyValues".day`, [before]),
+        db.queryOne(`SELECT (SELECT count(*)::int FROM "Activities") AS activities, (SELECT min(day)::text FROM "Activities") AS "activitiesFrom",
+                            (SELECT min(day)::text FROM "DailyValues") AS "dailyValuesFrom"`),
+        db.queryOne('SELECT status, "startedAt", "finishedAt" FROM "SyncRuns" ORDER BY id DESC LIMIT 1'),
+        db.queryOne(`SELECT max("fetchedAt") AS at FROM "RawRecords" WHERE status = 'ok'`),
+      ]);
+      const average = (rows) => Object.fromEntries(['sleepHours', 'sleepScore', 'hrvMs', 'restingHeartRateBpm', 'averageStress'].map((k) => {
+        const values = rows.map((r) => r[k]).filter((v) => v != null);
+        return [k, values.length ? round(sum(values, (v) => v) / values.length) : null];
+      }));
+      const between = (from, to) => plan.entries.filter((e) => e.day >= from && e.day <= to);
+      const recent = daily.rows.filter((r) => r.day >= weekAgo), earlier = daily.rows.filter((r) => r.day < weekAgo);
+      return {
+        today: now, coverage: { ...coverage, note: 'Days before these dates may still be copied.' },
+        lastSync: { status: sync?.status ?? 'never', startedAt: sync?.startedAt ?? null, latestDataAt: latest?.at ?? null },
+        last7Days: { training: totals(between(weekAgo, now).filter((e) => e.status !== 'planned')), averages: { days: recent.length, ...average(recent) } },
+        fourWeeksBefore: { training: totals(between(before, addDays(weekAgo, -1))), averages: { days: earlier.length, ...average(earlier) } },
+        todayValues: tidy(daily.rows.find((r) => r.day === now) ?? {}),
+        comingUp: plan.entries.filter((e) => e.status === 'planned').map(planEntry),
+      };
+    },
+  },
+  {
+    name: 'get_training_plan', title: 'Planned versus done',
+    description: 'Every planned workout and every activity per day, matched: done, missed, planned (still to come), extra (done without a plan) or unknown. With totals. At most 100 days; for longer periods use get_training_summary.',
+    input: range,
+    async run(args) {
+      checkRange(args, 100);
+      const { entries, syncedFrom, calendarFrom } = await loadPlan(args.from, args.to);
+      return { ...args, activitiesFrom: syncedFrom, missedWorkoutsKnownFrom: calendarFrom, totals: totals(entries), entries: entries.map(planEntry) };
+    },
+  },
+  {
+    name: 'get_training_summary', title: 'Training per week or month',
+    description: 'Totals per week or month and per sport: sessions planned, done and missed, minutes, distance and training load. For trends and comparisons, up to 400 days at a time.',
+    input: { ...range, per: z.enum(['week', 'month']).default('week') },
+    async run(args) {
+      checkRange(args, 400);
+      const { entries, syncedFrom, calendarFrom } = await loadPlan(args.from, args.to);
+      const periods = Map.groupBy(entries, (e) => (args.per === 'week' ? monday(e.day) : `${e.day.slice(0, 7)}-01`));
+      return {
+        ...args, activitiesFrom: syncedFrom, missedWorkoutsKnownFrom: calendarFrom, totals: totals(entries),
+        periods: [...periods].map(([start, list]) => ({ start, ...totals(list),
+          sports: Object.fromEntries([...Map.groupBy(list, (e) => e.sport)].map(([sport, part]) => [sport, {
+            activities: sum(part, (e) => e.activities.length), minutes: minutes(sum(part.flatMap((e) => e.activities), (a) => a.seconds)),
+            distanceKm: round(sum(part.flatMap((e) => e.activities), (a) => a.km)) }])) })),
+      };
+    },
+  },
+  {
+    name: 'list_activities', title: 'Find activities',
+    description: 'Activities, newest first, filtered by days, sport or name. Gives the id that get_activity needs.',
+    input: {
+      from: day.optional(), to: day.optional(),
+      sport: z.string().optional().describe('running, cycling, swimming, walking, strength, or a Garmin type such as yoga or trail_running'),
+      name: z.string().optional().describe('Part of the name'),
+      limit: z.number().int().min(1).max(200).default(50), offset: z.number().int().min(0).default(0),
+    },
+    async run({ from = '0001-01-01', to = '9999-12-31', sport, name = '', limit, offset }) {
+      const types = (await db.query('SELECT DISTINCT type FROM "Activities" WHERE type IS NOT NULL')).rows.map((r) => r.type);
+      const wanted = sport ? types.filter((t) => t === sport || sportGroup(t) === sport) : types;
+      if (!wanted.length) throw explain(`No activities of sport "${sport}". Known types: ${types.join(', ')}.`);
+      const where = `day BETWEEN $1 AND $2 AND type = ANY($3) AND name ILIKE '%' || $4 || '%'`, filter = [from, to, wanted, name];
+      const [rows, total] = await Promise.all([
+        db.query(`${ACTIVITY} WHERE ${where} ORDER BY "startTime" DESC LIMIT $5 OFFSET $6`, [...filter, limit, offset]),
+        db.queryOne(`SELECT count(*)::int AS n FROM "Activities" WHERE ${where}`, filter),
+      ]);
+      return { total: total.n, offset, activities: rows.rows.map(tidy) };
+    },
+  },
+  {
+    name: 'get_activity', title: 'One activity',
+    description: 'One activity in detail. Choose the parts you need: details (training effect, running form), laps, heartRateZones, powerZones, weather (temperatures in Fahrenheit), exerciseSets, workout (the planned steps) and series (heart rate, speed, power and so on over time, averaged to at most 200 points). Speeds are in metres per second.',
+    input: { id: z.string().describe('The id from list_activities or get_training_plan'),
+      parts: z.array(z.enum(Object.keys(PARTS))).default(['details', 'laps', 'heartRateZones']) },
+    async run({ id, parts }) {
+      const activity = await db.queryOne(`${ACTIVITY} WHERE id = $1`, [id]);
+      if (!activity) throw explain('No activity with that id.');
+      const { rows } = await db.query(`SELECT kind, payload FROM "RawRecords" WHERE source = 'garmin' AND key = $1 AND status = 'ok' AND kind = ANY($2)`,
+        [id, parts.map((p) => PARTS[p])]);
+      const result = { activity: tidy(activity) };
+      for (const part of parts) {
+        let payload = rows.find((r) => r.kind === PARTS[part])?.payload;
+        if (payload && part === 'series') {
+          payload = thin(withoutPrivate({ ...payload, metricDescriptors: (payload.metricDescriptors ?? []).filter((d) => SERIES.includes(d.key)) }), 200);
+        } else if (payload && part === 'details') {
+          payload = { ...withoutPrivate(payload.summaryDTO), description: payload.description ?? undefined };
+        } else if (payload) payload = withoutPrivate(payload);
+        result[part] = payload ?? 'Not available for this activity';
+      }
+      return fits(result, 'Ask for fewer parts.');
+    },
+  },
+  {
+    name: 'get_daily_values', title: 'Sleep and recovery per day',
+    description: 'Per day: sleep, sleep score, heart rate variability, resting heart rate, stress, Body Battery, steps and intensity minutes. At most 400 days.',
+    input: range,
+    async run(args) {
+      checkRange(args, 400);
+      const { rows } = await db.query(`${DAILY} WHERE day BETWEEN $1 AND $2 ORDER BY "DailyValues".day`, [args.from, args.to]);
+      return { ...args, days: rows.map(tidy) };
+    },
+  },
+  {
+    name: 'get_running_trends', title: 'Running trends',
+    description: 'All runs of the last 12 months with efficiency (metres per heartbeat; higher is fitter), cadence (steps per minute) and ground contact time, and whether the run was easy (75% or more below heart rate zone 3). Compare easy runs with each other. Decoupling is the loss of speed per heartbeat in the second half of the latest long, steady, easy run; under 5% is good.',
+    input: {},
+    async run() {
+      const { runs, decoupling, syncedFrom } = await loadTrends();
+      return { activitiesFrom: syncedFrom, decoupling: decoupling && { percent: round(decoupling.value), day: decoupling.day, distanceKm: round(decoupling.km) },
+        runs: runs.map((r) => tidy({ id: r.id, day: r.day, distanceKm: round(r.km), minutes: minutes(r.seconds), averageHeartRateBpm: r.heartRate, easy: r.easy,
+          efficiency: round(r.efficiency, 3), cadenceSpm: round(r.cadence, 0), groundContactMs: round(r.groundContact, 0) })) };
+    },
+  },
+  {
+    name: 'list_data_types', title: 'Everything that is stored',
+    description: 'Every kind of Garmin data that is stored, with the number of records and the days they cover. Use it when the other tools do not have what you need, such as VO2max, training readiness, race predictions, personal records, weight or heart rate zones. Then call get_records.',
+    input: {},
+    async run() {
+      const { rows } = await db.query(`SELECT kind, count(*)::int AS records, min(day)::text AS "firstDay", max(day)::text AS "lastDay"
+        FROM "RawRecords" WHERE status = 'ok' GROUP BY kind ORDER BY kind`);
+      return { types: rows.filter((r) => !HIDDEN_KINDS.has(r.kind)) };
+    },
+  },
+  {
+    name: 'get_records', title: 'Stored records of one type',
+    description: 'Records of one type from list_data_types as Garmin sent them, newest first. Types that cover a period (such as training_readiness or max_metrics) have one record per 28 days, under its first day; look 28 days further back for those. For activities use get_activity. Locations and personal details are left out.',
+    input: { kind: z.string(), from: day.optional(), to: day.optional(), limit: z.number().int().min(1).max(50).default(5) },
+    async run({ kind, from = '0001-01-01', to = '9999-12-31', limit }) {
+      if (HIDDEN_KINDS.has(kind)) throw explain('This type holds personal details or locations and is not available here.');
+      const { rows } = await db.query(`SELECT key, day::text AS day, payload FROM "RawRecords"
+        WHERE kind = $1 AND status = 'ok' AND (day IS NULL OR day BETWEEN $2 AND $3) ORDER BY day DESC NULLS LAST, key DESC LIMIT $4`, [kind, from, to, limit]);
+      const records = [];
+      let size = 0;
+      for (const r of rows) {
+        const record = { key: r.key, day: r.day, data: withoutPrivate(r.payload) };
+        if (JSON.stringify(record).length > MAX_CHARS / 2) record.data = shorten(record.data);
+        size += JSON.stringify(record).length;
+        if (size > MAX_CHARS) break;
+        records.push(record);
+      }
+      if (rows.length && !records.length) throw explain('This record is too large to send. Use another tool for it.');
+      return { kind, records, ...(records.length < rows.length && { note: `Only ${records.length} of ${rows.length} records fit. Ask for other days to see more.` }) };
+    },
+  },
+];
+
+function fits(result, advice) {
+  if (JSON.stringify(result).length > MAX_CHARS) throw explain(`The answer is too large. ${advice}`);
+  return result;
+}

@@ -42,6 +42,19 @@ follow the steps on the **Authentication** page. The settings are in `.env`, so 
 | `PUBLIC_BASE_URL` | The address people open, for example `https://coach.example.com/` |
 | `OIDC_REQUIRED_GROUP` | Optional: only let members of this group in |
 
+## AI assistants (MCP)
+
+Claude, ChatGPT and other assistants can read the data through an MCP server at `<PUBLIC_BASE_URL>/mcp`. It is off until
+both settings below are in `.env`, and it needs sign-in. The **AI assistants** page has the steps and shows every call.
+
+| Setting | Meaning |
+|---|---|
+| `MCP_OIDC_ISSUER` | The issuer of a second client at your provider, for Authentik `https://<address>/application/o/<slug>/` |
+| `MCP_OIDC_CLIENT_ID` | The ID of that client. Not the same one as the GUI uses |
+
+Read-only. GPS coordinates, personal details and device numbers are left out (`app/api/src/mcp/private.js`); the rest of what
+an assistant reads goes to its supplier. `OIDC_REQUIRED_GROUP` applies here too.
+
 ## Good to know
 
 - Garmin has no official API for personal use. This uses the unofficial

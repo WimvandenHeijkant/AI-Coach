@@ -6,6 +6,8 @@ import * as db from './db/connection.js';
 import { crawlerAuth } from './middleware/crawlerAuth.js';
 import { sameOrigin } from './middleware/sameOrigin.js';
 import { crawlersRouter } from './routes/crawlers.js';
+import { readMcpConfig } from './mcp/auth.js';
+import { assistantsRouter, mcpRouter } from './mcp/router.js';
 import { dataRouter } from './routes/data.js';
 import { ingestRouter } from './routes/ingest.js';
 import { statusRouter } from './routes/status.js';
@@ -15,7 +17,9 @@ const UI_DIR = process.env.UI_DIR || join(import.meta.dirname, '../public');
 
 export function createApp() {
   const app = express();
-  const auth = createAuth(readAuthConfig());
+  const authConfig = readAuthConfig();
+  const auth = createAuth(authConfig);
+  const mcp = readMcpConfig(authConfig);
   app.disable('x-powered-by');
   app.get('/api/health', async (_req, res) => {
     await db.query('SELECT 1');
@@ -29,6 +33,9 @@ export function createApp() {
   app.use('/api/auth', sameOrigin, auth.router);
   app.use('/api/crawlers', sameOrigin, auth.requireUser, crawlersRouter());
   app.use('/api/data', sameOrigin, auth.requireUser, dataRouter());
+  app.use('/api/assistants', sameOrigin, auth.requireUser, assistantsRouter(mcp));
+  // For AI assistants: needs a token from the identity provider.
+  app.use(mcpRouter(mcp));
   app.use(express.static(UI_DIR));
   app.use((_req, res) => res.status(404).json({ error: 'Not found' }));
   // Log the message only: a Postgres error's detail can contain health data.
