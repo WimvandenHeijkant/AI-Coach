@@ -77,30 +77,67 @@ export function ConnectDialog({ crawler, reload, onClose }) {
   );
 }
 
-// A source with its own sign-in page: first the settings in .env, then off to that page.
-export function OAuthDialog({ crawler, onClose }) {
-  const { source, name, manifest } = crawler;
-  const [error, setError] = useState(null);
+// A source with its own sign-in page. It needs an app of your own there, once.
+export function OAuthDialog({ crawler, reload, onClose }) {
+  const { source, name, manifest, appPending } = crawler;
+  const ready = Boolean(manifest.login.clientId);
+  const [editing, setEditing] = useState(!ready);
+  const [app, setApp] = useState({ clientId: '', clientSecret: '' });
+  const [sent, setSent] = useState(null);   // when the app went to the worker
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
   const here = new URL('.', window.location.href).href.split(/[?#]/)[0];
   const go = async () => {
     setBusy(true);
+    setError(null);
     try { window.location.assign((await api(`crawlers/${source}/login/start`, { method: 'POST' })).url); } catch (e) { setError(e.message); setBusy(false); }
   };
-  const ready = Boolean(manifest.login.clientId);
+  const save = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`crawlers/${source}/app`, { method: 'PUT', body: app });
+      await reload();
+      setApp({ clientId: '', clientSecret: '' });
+      setSent(Date.now());
+    } catch (err) { setError(err.message); setBusy(false); }
+  };
+  useEffect(() => {   // the worker picks it up within a few seconds
+    if (!sent) return undefined;
+    if (!appPending) { setSent(null); setEditing(false); go(); return undefined; }
+    const timer = setInterval(() => {
+      if (Date.now() - sent < 30_000) { reload(); return; }
+      setSent(null);
+      setBusy(false);
+      setError(`The ${source}-worker container does not respond. Check if it runs, then try again.`);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [sent, appPending]);   // go and reload only matter at that moment
+
   return (
     <Modal title={`Connect ${name}`} onClose={onClose}>
       {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
-      {ready ? <p className="text-sm">You sign in at {name} and choose there what AI Coach may read. Your password does not come here.</p> : (
-        <ol className="list-decimal pl-5 space-y-3 text-sm">
-          <li>Open the <a className="text-primary dark:text-info hover:underline" href="https://developer.withings.com/dashboard/" target="_blank" rel="noreferrer">Withings developer dashboard</a>, sign in with your Withings account and create an application for the <b>Public API</b>.</li>
-          <li>Enter this callback URL:<br /><Code>{`${here}api/crawlers/${source}/callback`}</Code></li>
-          <li>On the host, add these lines to <Code>.env</Code>:
-            <pre className="mt-2 p-3 bg-canvas border border-border rounded text-xs overflow-x-auto">{'WITHINGS_CLIENT_ID=<client ID>\nWITHINGS_CLIENT_SECRET=<client secret>'}</pre></li>
-          <li>Apply it with <Code>docker compose up -d</Code>, then open this window again.</li>
-        </ol>
+      {editing ? (
+        <form onSubmit={save} className="space-y-4">
+          <ol className="list-decimal pl-5 space-y-2 text-sm">
+            <li>Open the <a className="text-primary dark:text-info hover:underline" href="https://developer.withings.com/dashboard/" target="_blank" rel="noreferrer">Withings developer dashboard</a>, sign in and create an application for the <b>Public API</b>.</li>
+            <li>Use this callback URL:<br /><Code>{`${here}api/crawlers/${source}/callback`}</Code></li>
+            <li>Enter the client ID and secret you get there:</li>
+          </ol>
+          <Field label="Client ID"><input className={inputStyle} value={app.clientId} onChange={(e) => setApp({ ...app, clientId: e.target.value })} required autoComplete="off" spellCheck="false" disabled={busy} /></Field>
+          <Field label="Client secret" hint="Kept by the crawler only. It is not stored in the database and not shown again.">
+            <input className={inputStyle} type="password" value={app.clientSecret} onChange={(e) => setApp({ ...app, clientSecret: e.target.value })} required={!busy} autoComplete="new-password" disabled={busy} />
+          </Field>
+          <Buttons><Button onClick={ready ? () => setEditing(false) : onClose} disabled={busy}>{ready ? 'Back' : 'Cancel'}</Button><Button type="submit" variant="primary" disabled={busy}>{busy ? 'Saving…' : `Save and continue to ${name}`}</Button></Buttons>
+        </form>
+      ) : (
+        <>
+          <p className="text-sm">You sign in at {name} and choose there what AI Coach may read. Your password does not come here.</p>
+          <p className="text-sm text-text-muted mt-3">Client ID <Code>{manifest.login.clientId}</Code> · <button type="button" className="text-primary dark:text-info hover:underline" onClick={() => setEditing(true)}>Change ID or secret</button></p>
+          <Buttons><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={go} disabled={busy}>Continue to {name}</Button></Buttons>
+        </>
       )}
-      <Buttons><Button onClick={onClose}>{ready ? 'Cancel' : 'Close'}</Button>{ready && <Button variant="primary" onClick={go} disabled={busy}>Continue to {name}</Button>}</Buttons>
     </Modal>
   );
 }

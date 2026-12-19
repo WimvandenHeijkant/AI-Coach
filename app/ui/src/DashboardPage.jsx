@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { api, useApi } from './api.js';
-import { ColumnChart, TrendChart } from './charts.jsx';
+import { ColumnChart } from './charts.jsx';
 import { RecordsDialog } from './DataPages.jsx';
-import { addDays, dayMonth, days, daysBetween, monday, monthName, period, shift, shortWeekday, weekNumber } from './dates.js';
+import { addDays, dayMonth, days, monday, period, shift, shortWeekday, weekNumber } from './dates.js';
 import { duration, number, words } from './format.js';
 import { CountsAs } from './CountsAs.jsx';
-import { LoadAndRecovery } from './LoadAndRecovery.jsx';
+import { Load, Recovery } from './LoadAndRecovery.jsx';
+import { Running } from './Running.jsx';
 import { Weight } from './Weight.jsx';
 import { Section, Tile } from './tiles.jsx';
 import { Button, Card, Notice } from './ui.jsx';
@@ -37,14 +38,13 @@ function totals(entries) {
 const hours = (seconds) => seconds / 3600;
 
 export default function DashboardPage() {
-  const { data: trends, error } = useApi('data/trends', 60000);
   return (
-    <div className="space-y-6">
-      <LoadAndRecovery />
+    <div className="space-y-10">
+      <Load />
+      <Recovery />
       <Planning />
       <Weight />
-      {error && <Notice tone="danger">{error}</Notice>}
-      {trends && <Trends {...trends} />}
+      <Running />
     </div>
   );
 }
@@ -266,58 +266,5 @@ function Sports({ entries: all }) {
       </table></div>
       {sports.length === 0 && <p className="text-sm text-text-muted mt-2">Nothing planned or done.</p>}
     </Section>
-  );
-}
-
-// ── running and recovery ─────────────────────────────────────────────────
-const mean = (list) => (list.length ? sum(list, (v) => v) / list.length : null);
-const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] ?? null;
-
-function Trends({ runs, restingHeartRate, decoupling, today, syncedFrom }) {
-  const since = addDays(today, -365), thisWeek = monday(today);
-  const weeks = Array.from({ length: 16 }, (_, i) => addDays(thisWeek, 7 * (i - 15))).map((w) => {
-    const list = runs.filter((r) => r.day >= w && r.day <= addDays(w, 6));
-    return { key: w, label: dayMonth(w), title: `Week of ${dayMonth(w)}`, values: { km: sum(list, (r) => r.km), longest: Math.max(0, ...list.map((r) => r.km)) } };
-  });
-  const easy = runs.filter((r) => r.easy);
-  const points = (list, key, title = (r) => `${dayMonth(r.day)} · ${r.name}`) => list.filter((r) => r[key] != null).map((r) => ({ x: daysBetween(since, r.day) / 365, value: r[key], title: title(r) }));
-  const months = days(since, today).filter((d) => d.endsWith('-01') && Number(d.slice(5, 7)) % 2 === 0).map((d) => ({ x: daysBetween(since, d) / 365, label: monthName(d, 'short') }));
-  const last = (key) => mean(easy.map((r) => r[key]).filter((v) => v != null).slice(-5));
-  const earlier = median(easy.filter((r) => r.day < addDays(today, -60)).map((r) => r.efficiency).filter((v) => v != null));
-  const efficiency = last('efficiency'), change = earlier && efficiency && 100 * (efficiency / earlier - 1);
-  const longest = runs.filter((r) => r.day >= addDays(today, -30)).reduce((best, r) => (r.km > (best?.km ?? 0) ? r : best), null);
-  const resting = mean(restingHeartRate.filter((r) => r.day > addDays(today, -7)).map((r) => r.value));
-  const usual = mean(restingHeartRate.filter((r) => r.day <= addDays(today, -7) && r.day > addDays(today, -67)).map((r) => r.value));
-  const signed = (v, digits) => `${v > 0 ? '+' : ''}${number(v, digits)}`;
-  const chart = (title, hint, key, props) => {
-    const data = points(easy, key);
-    return <Section title={title} hint={hint}>{data.length > 1 ? <TrendChart points={data} months={months} label={title} {...props} /> : <p className="text-sm text-text-muted">Not enough easy runs yet.</p>}</Section>;
-  };
-  return (
-    <section className="space-y-4">
-      <div><h2 className="text-xl font-bold">Running and recovery</h2>
-        <p className="text-sm text-text-muted">The last 12 months. A run counts as easy when at least 75% of it is below heart rate zone 3.
-          {syncedFrom > since && ` Activities are in from ${dayMonth(syncedFrom)} ${syncedFrom.slice(0, 4)}; older ones are still being fetched.`}</p></div>
-      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
-        <Tile label="Running this week" value={`${number(weeks.at(-1).values.km, 1)} km`}>{number(mean(weeks.slice(-5, -1).map((w) => w.values.km)), 1)} km on average in the 4 weeks before</Tile>
-        <Tile label="Longest run" value={longest ? `${number(longest.km, 1)} km` : '–'}>{longest ? `${dayMonth(longest.day)}, last 30 days` : 'No runs in the last 30 days'}</Tile>
-        <Tile label="Efficiency" value={number(efficiency, 2)}>{change == null ? 'Last 5 easy runs' : `Last 5 easy runs, ${signed(change, 1)}% against over 2 months ago`}</Tile>
-        <Tile label="Cadence" value={efficiency ? `${number(last('cadence'))} spm` : '–'}>Last 5 easy runs</Tile>
-        <Tile label="Decoupling" value={decoupling ? `${signed(decoupling.value, 1)}%` : '–'}>{decoupling ? `${dayMonth(decoupling.day)}, ${number(decoupling.km, 1)} km. Under 5% is good` : 'Needs a steady, easy run of 45 minutes'}</Tile>
-        <Tile label="Resting heart rate" value={resting ? `${number(resting)} bpm` : '–'}>{usual ? `Last 7 days. ${number(usual)} in the 60 days before` : 'Last 7 days'}</Tile>
-      </div>
-      <div className="grid lg:grid-cols-2 gap-4">
-        <Section title="Distance per week" hint="Kilometres per week and your longest run, last 16 weeks.">
-          <ColumnChart data={weeks} groups={[[{ id: 'km', label: 'Distance', color: 'var(--chart-1)' }]]} dot={{ id: 'longest', label: 'Longest run', color: 'var(--chart-2)' }} unit=" km" label="Running distance per week" />
-        </Section>
-        {chart('Aerobic efficiency', 'Metres per heartbeat on easy runs, corrected for hills where Garmin does so. Higher is fitter.', 'efficiency', { color: 'var(--chart-1)', digits: 2 })}
-        {chart('Cadence', 'Steps per minute on easy runs.', 'cadence', { color: 'var(--chart-3)' })}
-        {chart('Ground contact time', 'Milliseconds per step on easy runs. Shorter is usually more economical.', 'groundContact', { color: 'var(--chart-1)', unit: ' ms' })}
-        <Section title="Resting heart rate" hint="Beats per minute per day, with the average of 7 days.">
-          {restingHeartRate.length > 1 ? <TrendChart points={points(restingHeartRate, 'value', (r) => dayMonth(r.day))} months={months} window={7} color="var(--chart-2)" unit=" bpm" label="Resting heart rate" lineLabel="Average of 7 days" pointLabel="Day" />
-            : <p className="text-sm text-text-muted">No measurements yet.</p>}
-        </Section>
-      </div>
-    </section>
   );
 }

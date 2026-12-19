@@ -32,9 +32,9 @@ spaced out. It continues by itself after a restart. Schedule, start of the histo
 
 ## Withings
 
-Withings needs an application of your own, which is free. **Crawlers → Withings → Connect** shows the steps. The settings are
-`WITHINGS_CLIENT_ID` and `WITHINGS_CLIENT_SECRET` in `.env`, and `PUBLIC_BASE_URL` must be set, because Withings sends you back there.
-The tokens stay in the `withings_tokens` volume. Only measurements, devices and goals are read; activity and sleep come from Garmin.
+Withings needs an application of your own, which is free. **Crawlers → Withings → Connect** shows the steps and
+asks for its client ID and secret (or set `WITHINGS_CLIENT_ID` and `WITHINGS_CLIENT_SECRET` in `.env`). `PUBLIC_BASE_URL` must be set,
+because Withings sends you back there. The secret and the tokens stay in the `withings_tokens` volume. Only measurements, devices and goals are read; activity and sleep come from Garmin.
 Withings accounts made after 12 October 2026 may need Withings+ to share data. A weigh-in that you delete at Withings stays here.
 
 ## Sign-in

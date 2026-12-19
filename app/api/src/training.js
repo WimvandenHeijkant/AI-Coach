@@ -44,11 +44,8 @@ export async function loadPlan(from, to) {
   return { ...limits, today: today(), from, to, entries: entries.filter((e) => e.day >= from && e.day <= to) };
 }
 
-// A year of runs and resting heart rate, for the charts.
-export async function loadTrends() {
-  const since = addDays(today(), -365);
-  const [runs, resting, limits] = await Promise.all([
-    db.query(`SELECT a.source, a.id, a.day::text AS day, a.name, a."distanceKm"::float AS km, a."durationSeconds"::float AS seconds,
+// Runs with what shows form and fitness.
+export const loadRuns = async (from, to) => (await db.query(`SELECT a.source, a.id, a.day::text AS day, a.name, a."distanceKm"::float AS km, a."durationSeconds"::float AS seconds,
                      a."averageHeartRate"::float AS "heartRate",
                      json_number(r.payload, 'averageRunningCadenceInStepsPerMinute')::float AS cadence,
                      json_number(r.payload, 'avgGroundContactTime')::float AS "groundContact",
@@ -61,20 +58,18 @@ export async function loadTrends() {
               LEFT JOIN "RawRecords" d ON d.source = a.source AND d.kind = 'activity_detail' AND d.key = a.id AND d.status = 'ok'
               CROSS JOIN LATERAL (SELECT sum(s) FILTER (WHERE n <= 2) AS easy, sum(s) AS total FROM
                 (SELECT n, json_number(r.payload, 'hrTimeInZone_' || n) AS s FROM generate_series(1, 5) n) q) z
-              WHERE a.day >= $1 AND a.type LIKE '%running%' AND a."distanceKm" > 0 ORDER BY a."startTime"`, [since]),
-    db.query(`SELECT day::text AS day, json_number(payload, 'restingHeartRate')::float AS value FROM "RawRecords"
-              WHERE source = 'garmin' AND kind = 'daily_summary' AND status = 'ok' AND day >= $1
-                AND json_number(payload, 'restingHeartRate') IS NOT NULL ORDER BY day`, [since]),
-    db.queryOne('SELECT min(day)::text AS "syncedFrom" FROM "Activities"'),
-  ]);
+              WHERE a.day BETWEEN $1 AND $2 AND a.type LIKE '%running%' AND a."distanceKm" > 0 ORDER BY a."startTime"`, [from, to])).rows;
+
+export async function loadTrends(from = addDays(today(), -365), to = today()) {
+  const [runs, limits] = await Promise.all([loadRuns(from, to), db.queryOne('SELECT min(day)::text AS "syncedFrom" FROM "Activities"')]);
   // The latest long, easy and steady run.
   let long, drift = null;
-  for (long of runs.rows.filter((r) => r.easy && r.seconds >= 45 * 60).slice(-8).reverse()) {
+  for (long of runs.filter((r) => r.easy && r.seconds >= 45 * 60).slice(-8).reverse()) {
     const series = await db.queryOne(
       `SELECT payload FROM "RawRecords" WHERE source = $1 AND kind = 'activity_series' AND key = $2 AND status = 'ok'`, [long.source, long.id]);
     drift = series && decoupling(series.payload);
     if (drift != null) break;
   }
-  return { ...limits, today: today(), runs: runs.rows, restingHeartRate: resting.rows,
+  return { ...limits, today: today(), runs,
     decoupling: drift == null ? null : { value: drift, day: long.day, km: long.km } };
 }

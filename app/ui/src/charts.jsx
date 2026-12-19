@@ -153,7 +153,7 @@ export function TrendChart({ points, window: size = 5, color, unit = '', digits 
             onPointerMove={nearest} onKeyDown={keys} onFocus={() => setActive(points.length - 1)} onBlur={() => setActive(null)}>
             <rect width={width} height={HEIGHT} fill="transparent" />
             <Grid scale={scale} y={y} width={width} unit="" />
-            {months.map((m) => <text key={m.x} x={x(m.x)} y={HEIGHT - 6} textAnchor="middle" className="fill-text-muted text-[11px]">{m.label}</text>)}
+            {months.map((m) => <text key={m.x} x={Math.min(x(m.x), width - m.label.length * 3)} y={HEIGHT - 6} textAnchor="middle" className="fill-text-muted text-[11px]">{m.label}</text>)}
             {points.map((q, i) => <circle key={i} cx={x(q.x)} cy={y(q.value)} r="4" fill={color} opacity="0.45" />)}
             <polyline points={points.map((q, i) => `${x(q.x)},${y(averages[i])}`).join(' ')} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
             {p && <><line x1={x(p.x)} x2={x(p.x)} y1={TOP} y2={TOP + plot} stroke="var(--ia-text-muted)" />

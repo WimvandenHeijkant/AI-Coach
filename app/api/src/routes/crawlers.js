@@ -3,7 +3,7 @@ import express, { Router } from 'express';
 import * as db from '../db/connection.js';
 import { validateConfig } from '../crawlers/config.js';
 import { authorizeUrl } from '../crawlers/oauth.js';
-import { clearLogin, loginState, requestLogin, submitCode } from '../crawlers/logins.js';
+import { appPending, clearLogin, offerApp, loginState, requestLogin, submitCode } from '../crawlers/logins.js';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
@@ -25,7 +25,7 @@ export function crawlersRouter(baseUrl) {
       `SELECT c.*, s.name, c."lastSeenAt" > now() - interval '2 minutes' AS online,
               (SELECT to_jsonb(r) FROM "SyncRuns" r WHERE r.source = c.source ORDER BY id DESC LIMIT 1) AS "lastRun"
        FROM "Crawlers" c JOIN "Sources" s ON s.id = c.source ORDER BY s.name`);
-    res.json(rows.map((row) => ({ ...row, login: loginState(row.source) })));
+    res.json(rows.map((row) => ({ ...row, login: loginState(row.source), appPending: appPending(row.source) })));
   });
 
   router.get('/:source/details', async (req, res) => {
@@ -81,12 +81,23 @@ export function crawlersRouter(baseUrl) {
     res.json({ ok: true });
   });
 
+  // The app at the source that this copy uses to sign in. The worker keeps it; it is not stored here.
+  router.put('/:source/app', async (req, res) => {
+    const { source } = req.params;
+    if ((await load(source)).manifest.login?.type !== 'oauth') throw fail(400, 'This source does not use an app');
+    const [clientId, clientSecret] = ['clientId', 'clientSecret'].map((k) => String(req.body?.[k] ?? '').trim());
+    if (![clientId, clientSecret].every((v) => /^[\w.~-]{8,200}$/.test(v))) throw fail(400, 'Enter the client ID and the secret, without spaces');
+    if (await running(source)) throw fail(409, 'Stop the running sync first');
+    offerApp(source, { clientId, clientSecret });
+    res.json({ ok: true });
+  });
+
   // For a source with its own sign-in page: where to send the browser.
   router.post('/:source/login/start', async (req, res) => {
     const { source } = req.params;
     const { login } = (await load(source)).manifest;
     if (login?.type !== 'oauth') throw fail(400, 'This source signs in with an e-mail and password');
-    if (!login.clientId) throw fail(409, 'Set the client ID and secret in .env first');
+    if (!login.clientId || appPending(source)) throw fail(409, 'Enter the client ID and secret first');
     if (!baseUrl) throw fail(409, 'Set PUBLIC_BASE_URL in .env first');
     if (await running(source)) throw fail(409, 'Stop the running sync first');
     res.json({ url: authorizeUrl(baseUrl, source, login) });

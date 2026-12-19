@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import { useApi } from './api.js';
 import { day, duration, moment, number, weekday, words } from './format.js';
 import { CountsAs } from './CountsAs.jsx';
+import { buckets, grainOf } from './period.js';
+import { PeriodBar, usePeriod } from './PeriodBar.jsx';
+import { Tile } from './tiles.jsx';
 import { Button, Modal, Notice, Pager, Table, inputStyle } from './ui.jsx';
 
 const SIZE = 50;
@@ -15,7 +18,9 @@ export function ActivitiesPage() {
     const timer = setTimeout(() => setQuery((q) => (q.search === text ? q : { ...q, search: text, offset: 0 })), 300);
     return () => clearTimeout(timer);
   }, [text]);
-  const { data, error, reload } = useApi(`data/activities?${new URLSearchParams({ ...query, limit: SIZE })}`);
+  const control = usePeriod('all');
+  useEffect(() => { setQuery((q) => ({ ...q, offset: 0 })); }, [control.query]);
+  const { data, error, reload } = useApi(`data/activities?${new URLSearchParams({ ...query, limit: SIZE })}&${control.query}`);
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
@@ -28,9 +33,16 @@ export function ActivitiesPage() {
           </select>
         </div>
       </div>
+      <div className="mb-4"><PeriodBar control={control} label="activities" first={data?.firstDay} shown={data} /></div>
       {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
+      {data && (
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-4">
+          <Tile label="Activities" value={number(data.total)} /><Tile label="Duration" value={duration(data.sums.seconds)} />
+          <Tile label="Distance" value={unit(data.sums.km, 'km')} /><Tile label="Climb" value={unit(data.sums.climb, 'm')} /><Tile label="Load" value={number(data.sums.load)} />
+        </div>
+      )}
       {data && <Table rows={data.rows} rowKey={(r) => r.id} onOpen={setOpen}
-        empty={query.search || query.type ? 'No activities match.' : 'No activities yet. They appear here once the Garmin sync has fetched them.'}
+        empty={query.search || query.type || data.firstDay ? 'No activities match.' : 'No activities yet. They appear here once the Garmin sync has fetched them.'}
         columns={[
           { label: 'Date', render: (r) => day(r.day) },
           { label: 'Name', render: (r) => r.name ?? '–' },
@@ -50,17 +62,30 @@ export function ActivitiesPage() {
 }
 
 export function DailyPage() {
-  const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState(null);
-  const { data, error } = useApi(`data/daily?limit=${SIZE}&offset=${offset}`);
+  const control = usePeriod('4w');
+  const { data: found, error } = useApi(`data/daily?${control.query}&per=${control.period.length === 'all' || ['1y', '3y'].includes(control.period.length) ? 'month' : grainOf(control.from, control.to)}`);
+  const titles = found && new Map(buckets(found.from, found.to, found.per).map((b) => [b.key, b]));
+  const a = found?.average, daily = found?.per === 'day';
   return (
     <>
-      <h1 className="text-2xl font-bold mb-6">Daily values</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h1 className="text-2xl font-bold">Daily values</h1>
+        <PeriodBar control={control} label="daily values" first={found?.firstDay} shown={found} />
+      </div>
       {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
-      {data && <Table rows={data.rows} rowKey={(r) => r.day} onOpen={setOpen}
-        empty="No days yet. They appear here once the Garmin sync has fetched them."
+      {a?.days > 0 && (
+        <div className="grid grid-cols-2 lg:grid-cols-6 gap-4 mb-4">
+          <Tile label="Sleep" value={duration(a.sleepSeconds)}>Average of {number(a.days)} days</Tile><Tile label="Sleep score" value={number(a.sleepScore)}>Average</Tile>
+          <Tile label="HRV" value={unit(a.hrv, 'ms')}>Average</Tile><Tile label="Resting heart rate" value={unit(a.restingHeartRate, 'bpm')}>Average</Tile>
+          <Tile label="Stress" value={number(a.stress)}>Average</Tile><Tile label="Steps" value={number(a.steps)}>Average per day</Tile>
+        </div>
+      )}
+      {found && !daily && <p className="text-sm text-text-muted mb-2">Averages per {found.per}. Select one to open it.</p>}
+      {found && <Table rows={found.rows} rowKey={(r) => r.day} onOpen={(r) => (daily ? setOpen(r) : control.open(titles.get(r.day).zoom))}
+        empty="No days in this period, or not fetched yet."
         columns={[
-          { label: 'Day', render: (r) => `${weekday(r.day)} ${day(r.day)}` },
+          { label: words(found.per), render: (r) => (daily ? `${weekday(r.day)} ${day(r.day)}` : titles.get(r.day)?.title ?? day(r.day)) },
           { label: 'Sleep', right: true, render: (r) => duration(r.sleepSeconds) },
           { label: 'Sleep score', right: true, render: (r) => number(r.sleepScore) },
           { label: 'HRV', right: true, render: (r) => unit(r.hrv, 'ms') },
@@ -70,7 +95,6 @@ export function DailyPage() {
           { label: 'Steps', right: true, render: (r) => number(r.steps) },
           { label: 'Moderate / vigorous', right: true, render: (r) => `${number(r.moderateMinutes)} / ${number(r.vigorousMinutes)} min` },
         ]} />}
-      {data && <Pager offset={offset} size={SIZE} total={data.total} onChange={setOffset} />}
       {open && <RecordsDialog title={day(open.day)} source={open.source} id={open.day} onClose={() => setOpen(null)} />}
     </>
   );

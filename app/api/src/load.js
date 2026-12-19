@@ -2,7 +2,7 @@
 import * as db from './db/connection.js';
 import { classify } from './classify.js';
 import { sportGroup } from './sports.js';
-import { addDays, today } from './training.js';
+import { addDays, loadRuns, loadTrends, today } from './training.js';
 
 // Garmin numbers its messages: MAINTAINING_2 is one of several texts about MAINTAINING.
 const word = (phrase) => phrase?.replace(/_\d+$/, '').toLowerCase() ?? null;
@@ -27,14 +27,15 @@ export async function loadBalance(from, to) {
   return rows.map((r) => ({ ...r, loadStatus: word(r.loadStatus), trainingStatus: word(r.trainingStatus) }));
 }
 
-// The load of the last 4 weeks by kind of effort, each with Garmin's target. Null when Garmin has none.
-export async function loadFocus() {
+// The load of the last 4 weeks by kind of effort, each with Garmin's target. As it was on `to`.
+// Null when Garmin has none, or when the week before that day is not in yet.
+export async function loadFocus(to = today()) {
   const row = await db.queryOne(
     `SELECT b.value AS focus FROM "RawRecords" r
      CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(r.payload#>'{mostRecentTrainingLoadBalance,metricsTrainingLoadBalanceDTOMap}') = 'object'
        THEN r.payload#>'{mostRecentTrainingLoadBalance,metricsTrainingLoadBalanceDTOMap}' ELSE '{}' END) b
-     WHERE r.source = 'garmin' AND r.kind = 'training_status' AND r.status = 'ok'
-     ORDER BY r.day DESC, (b.value->>'primaryTrainingDevice' = 'true') DESC NULLS LAST LIMIT 1`);
+     WHERE r.source = 'garmin' AND r.kind = 'training_status' AND r.status = 'ok' AND r.day BETWEEN $1::date - 6 AND $1
+     ORDER BY r.day DESC, (b.value->>'primaryTrainingDevice' = 'true') DESC NULLS LAST LIMIT 1`, [to]);
   return row ? focusParts(row.focus) : null;
 }
 
@@ -74,10 +75,48 @@ export async function exerciseLoad(from, to) {
   return rows.map((a) => ({ day: a.day, name: a.name, sport: sportGroup(a.type), load: a.load ?? 0, as: classify(a).as }));
 }
 
-// A year, for the dashboard.
-export async function loadAndRecovery() {
-  const now = today(), since = addDays(now, -366);
-  const [balance, focus, nights, exercise, limits] = await Promise.all([loadBalance(since, now), loadFocus(), loadNights(since, now),
-    exerciseLoad(since, now), db.queryOne('SELECT min(day)::text AS "syncedFrom" FROM "Activities"')]);
-  return { ...limits, today: now, balance, focus, nights, exercise };
+// ── for the dashboard ────────────────────────────────────────────────────
+// `from` before year 1000 means from the beginning. Then there is nothing before it to compare with.
+const firstDay = async (sql) => (await db.queryOne(sql)).day ?? today();
+const start = (from, first) => (from < '1000' ? first : from);
+const before = (from, to) => {
+  const length = Math.round((Date.parse(to) - Date.parse(from)) / 86400e3) + 1;
+  return [addDays(from, -length), addDays(from, -1), length];
+};
+
+export async function loadPeriod(asked, to) {
+  const { syncedFrom, ...first } = await db.queryOne(`SELECT (SELECT min(day)::text FROM "Activities") AS "syncedFrom",
+    (SELECT min(day)::text FROM "RawRecords" WHERE source = 'garmin' AND kind = 'training_load' AND status = 'ok') AS load`);
+  const firstKnown = [syncedFrom, first.load].filter(Boolean).sort()[0] ?? today(), from = start(asked, firstKnown);
+  const [balance, focus, nights, exercise] = await Promise.all([loadBalance(from, to), loadFocus(to), loadNights(addDays(to, -6), to), exerciseLoad(from, to)]);
+  return { from, to, today: today(), firstDay: firstKnown, syncedFrom, balance, focus, nights, exercise };
+}
+
+export async function recoveryPeriod(asked, to) {
+  const first = await firstDay(`SELECT min(day)::text AS day FROM "RawRecords" WHERE source = 'garmin' AND kind IN ('sleep', 'daily_summary') AND status = 'ok'`);
+  const from = start(asked, first), [earlier, until, length] = before(from, to);
+  const days = async (a, b) => {
+    const [nights, resting] = await Promise.all([loadNights(a, b), db.query(
+      `SELECT day::text AS day, json_number(payload, 'restingHeartRate')::float AS value FROM "RawRecords"
+       WHERE source = 'garmin' AND kind = 'daily_summary' AND status = 'ok' AND day BETWEEN $1 AND $2 AND json_number(payload, 'restingHeartRate') > 0`, [a, b])]);
+    const rows = new Map(nights.map((n) => [n.day, n]));
+    for (const r of resting.rows) rows.set(r.day, { ...rows.get(r.day), day: r.day, restingHeartRate: r.value });
+    return [...rows.values()].sort((x, y) => x.day.localeCompare(y.day));
+  };
+  const [nights, old] = await Promise.all([days(from, to), asked === from ? days(earlier, until) : []]);
+  return { from, to, today: today(), firstDay: first, nights, before: averages(old, length) };
+}
+
+// Averages to compare with. Only from a period that was measured for at least half.
+export function averages(rows, length) {
+  return Object.fromEntries(['sleepScore', 'sleepSeconds', 'hrv', 'restingHeartRate'].map((key) => {
+    const values = rows.map((r) => r[key]).filter((v) => v != null);
+    return [key, values.length * 2 >= length ? values.reduce((n, v) => n + v, 0) / values.length : null];
+  }));
+}
+
+export async function runningPeriod(asked, to) {
+  const first = await firstDay(`SELECT min(day)::text AS day FROM "Activities" WHERE type LIKE '%running%'`), from = start(asked, first), [earlier, until] = before(from, to);
+  const [trends, runsBefore] = await Promise.all([loadTrends(from, to), asked === from && first <= earlier ? loadRuns(earlier, until) : null]);
+  return { ...trends, from, to, firstDay: first, runsBefore };
 }

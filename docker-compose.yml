@@ -75,7 +75,7 @@ services:
       WEB_API_URL: "http://web:3001/api"
       CRAWLER_API_KEY: "${CRAWLER_API_KEY}"
       TZ: "${TZ:-Europe/Amsterdam}"
-      # Your own application at developer.withings.com; see Crawlers > Withings > Connect.
+      # Optional: usually entered in the GUI, at Crawlers > Withings > Connect. What is entered there goes first.
       WITHINGS_CLIENT_ID: "${WITHINGS_CLIENT_ID:-}"
       WITHINGS_CLIENT_SECRET: "${WITHINGS_CLIENT_SECRET:-}"
     volumes:

@@ -1,4 +1,5 @@
-import { Button, Card } from './ui.jsx';
+import { number } from './format.js';
+import { Card } from './ui.jsx';
 
 export const Tile = ({ label, value, children }) => (
   <Card className="p-4">
@@ -14,8 +15,11 @@ export const Section = ({ title, hint, className = '', children }) => (
     {children}
   </Card>
 );
-export const Choice = ({ label, options, value, onChange }) => (
-  <div role="group" aria-label={label} className="flex gap-1">
-    {options.map((o) => <Button key={o} variant={o === value ? 'primary' : 'subtle'} aria-pressed={o === value} onClick={() => onChange(o)}>{o}</Button>)}
-  </div>
-);
+export const None = ({ children }) => <p className="text-sm text-text-muted">{children}</p>;
+
+// The difference with the equally long period before, in words.
+export const against = (now, before, unit = '', digits = 0) => {
+  if (now == null || before == null) return null;
+  const change = Number((now - before).toFixed(digits));
+  return change === 0 ? 'Same as the period before' : `${change > 0 ? '+' : ''}${number(change, digits)}${unit} against the period before`;
+};

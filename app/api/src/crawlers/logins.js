@@ -62,3 +62,19 @@ export function takeCode(source) {
   delete login.code;
   return { code };
 }
+
+// The client ID and secret of an app, on their way to the worker that keeps them. Also in memory
+// only, handed over once, and gone when the worker announces itself with the new client ID.
+const apps = new Map();
+export const offerApp = (source, app) => apps.set(source, { app, at: Date.now() });
+export function appPending(source) {
+  if (Date.now() - (apps.get(source)?.at ?? 0) > TIMEOUT_MS) apps.delete(source);
+  return apps.has(source);
+}
+export function takeApp(source) {
+  if (!appPending(source)) return null;
+  const { app, at } = apps.get(source);
+  apps.set(source, { app: null, at });
+  return app;
+}
+export const appTaken = (source) => apps.delete(source);

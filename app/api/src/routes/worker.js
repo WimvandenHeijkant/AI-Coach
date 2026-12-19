@@ -1,7 +1,7 @@
 // What a crawler worker uses to announce itself and to get its orders.
 import express, { Router } from 'express';
 import * as db from '../db/connection.js';
-import { clearLogin, setLoginState, takeCode, takeCredentials } from '../crawlers/logins.js';
+import { appTaken, clearLogin, setLoginState, takeApp, takeCode, takeCredentials } from '../crawlers/logins.js';
 
 export function workerRouter() {
   const router = Router();
@@ -19,12 +19,15 @@ export function workerRouter() {
       await c.query(`UPDATE "SyncRuns" SET status = 'interrupted', "finishedAt" = now()
                      WHERE source = $1 AND status = 'running'`, [source]);
     });
+    appTaken(source);
     res.json({ ok: true });
   });
 
   // Asked every few seconds while idle. Returns at most one command.
   router.post('/poll', async (req, res) => {
     const { source } = req.body;
+    const app = takeApp(source);
+    if (app) return res.json({ command: 'configure', ...app });
     const login = takeCredentials(source);
     if (login) return res.json({ command: 'login', ...login });
     await db.query('UPDATE "Crawlers" SET "lastSeenAt" = now() WHERE source = $1', [source]);

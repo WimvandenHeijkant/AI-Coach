@@ -35,6 +35,16 @@ class Refused(Exception):
         self.status = status
 
 
+def save(path: Path, data):
+    """Complete or not at all, and only readable by this worker."""
+    temporary = path.with_suffix(".tmp")
+    with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        json.dump(data, f)
+        f.flush()
+        os.fsync(f.fileno())
+    temporary.replace(path)
+
+
 class Withings:
     def __init__(self, token_file: Path, client_id, client_secret, url=API_URL, http=None, now=time.time):
         self.token_file, self.client_id, self.client_secret = token_file, client_id, client_secret
@@ -50,13 +60,7 @@ class Withings:
                                          "client_secret": self.client_secret, **grant})
         tokens = {"access_token": body["access_token"], "refresh_token": body["refresh_token"],
                   "expires_at": self.now() + int(body.get("expires_in", 10800))}
-        # Each refresh token works once, so the new one must never get lost halfway.
-        temporary = self.token_file.with_suffix(".tmp")
-        with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-            json.dump(tokens, f)
-            f.flush()
-            os.fsync(f.fileno())
-        temporary.replace(self.token_file)
+        save(self.token_file, tokens)   # each refresh token works once, so it must not get lost
         return tokens
 
     def _refresh(self, tokens):

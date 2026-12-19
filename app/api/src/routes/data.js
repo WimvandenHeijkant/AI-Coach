@@ -3,28 +3,37 @@ import express, { Router } from 'express';
 import { weighIns } from '../body.js';
 import * as db from '../db/connection.js';
 import { classify, setLabel } from '../classify.js';
-import { loadAndRecovery } from '../load.js';
+import { loadPeriod, recoveryPeriod, runningPeriod } from '../load.js';
 import { changePlan } from '../planChanges.js';
-import { loadPlan, loadTrends, today } from '../training.js';
+import { loadPlan, today } from '../training.js';
 
 const FILES_DIR = process.env.FILES_DIR || '/data/files';
 const page = (q) => [Math.min(Math.max(parseInt(q.limit, 10) || 50, 1), 200), Math.max(parseInt(q.offset, 10) || 0, 0)];
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+// The days asked for, or an error for the caller.
+function period({ from, to }) {
+  if (!DAY.test(from) || !DAY.test(to) || Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to)) || from > to) {
+    throw Object.assign(new Error('from and to must be days, in that order'), { status: 400 });
+  }
+  return [from, to];
+}
 export function dataRouter() {
   const router = Router();
 
   router.get('/activities', async (req, res) => {
-    const where = `($1 = '' OR name ILIKE '%' || $1 || '%') AND ($2 = '' OR type = $2)`;
-    const filter = [String(req.query.search ?? ''), String(req.query.type ?? '')];
+    const where = `($1 = '' OR name ILIKE '%' || $1 || '%') AND ($2 = '' OR type = $2) AND day BETWEEN $3 AND $4`;
+    const days = period(req.query), filter = [String(req.query.search ?? ''), String(req.query.type ?? ''), ...days];
     const [rows, total, types] = await Promise.all([
       db.query(`SELECT *, day::text AS day FROM "Activities" WHERE ${where}
-                ORDER BY "startTime" DESC NULLS LAST, id LIMIT $3 OFFSET $4`, [...filter, ...page(req.query)]),
-      db.queryOne(`SELECT count(*)::int AS n FROM "Activities" WHERE ${where}`, filter),
-      db.query('SELECT type, count(*)::int AS n FROM "Activities" WHERE type IS NOT NULL GROUP BY type ORDER BY n DESC'),
+                ORDER BY "startTime" DESC NULLS LAST, id LIMIT $5 OFFSET $6`, [...filter, ...page(req.query)]),
+      db.queryOne(`SELECT count(*)::int AS n, sum("durationSeconds")::float AS seconds, sum("distanceKm")::float AS km, sum("elevationGain")::float AS climb,
+                     sum("trainingLoad")::float AS load, (SELECT min(day)::text FROM "Activities") AS "firstDay" FROM "Activities" WHERE ${where}`, filter),
+      db.query('SELECT type, count(*)::int AS n FROM "Activities" WHERE type IS NOT NULL AND day BETWEEN $1 AND $2 GROUP BY type ORDER BY n DESC', days),
     ]);
     const withLabel = (r) => ({ ...r, countsAs: classify({ ...r, seconds: r.durationSeconds, heartRate: r.averageHeartRate, load: r.trainingLoad }) });
-    res.json({ rows: rows.rows.map(withLabel), total: total.n, types: types.rows });
+    const { n, firstDay, ...sums } = total;
+    res.json({ from: days[0] < '1000' ? firstDay : days[0], to: days[1], firstDay, rows: rows.rows.map(withLabel), total: n, sums, types: types.rows });
   });
 
   // Training or movement. Automatic goes back to the proposal.
@@ -36,13 +45,20 @@ export function dataRouter() {
     res.json({ ok: true });
   });
 
+  // Averages per day, week or month, and over the whole period.
   router.get('/daily', async (req, res) => {
-    const [rows, total] = await Promise.all([
-      db.query(`SELECT *, day::text AS day FROM "DailyValues" ORDER BY "DailyValues".day DESC LIMIT $1 OFFSET $2`, page(req.query)),
-      db.queryOne(`SELECT count(*)::int AS n FROM "RawRecords"
-                   WHERE source = 'garmin' AND kind = 'daily_summary' AND status = 'ok'`),
+    const [asked, to] = period(req.query);
+    const per = ['day', 'week', 'month'].includes(req.query.per) ? req.query.per : 'day';
+    const first = (await db.queryOne(`SELECT min(day)::text AS day FROM "RawRecords" WHERE source = 'garmin' AND kind = 'daily_summary' AND status = 'ok'`)).day;
+    const from = asked < '1000' ? first ?? to : asked;
+    const values = ['sleepSeconds', 'sleepScore', 'hrv', 'restingHeartRate', 'bodyBatteryLow', 'bodyBatteryHigh', 'stress', 'steps', 'moderateMinutes', 'vigorousMinutes']
+      .map((c) => `avg(v."${c}")::float AS "${c}"`).join(', ');
+    const source = 'FROM "DailyValues" v WHERE v.day BETWEEN $1 AND $2';
+    const [rows, average] = await Promise.all([
+      db.query(`SELECT v.source, date_trunc($3, v.day::timestamp)::date::text AS day, count(*)::int AS days, ${values} ${source} GROUP BY 1, 2 ORDER BY 2 DESC`, [from, to, per]),
+      db.queryOne(`SELECT count(*)::int AS days, ${values} ${source}`, [from, to]),
     ]);
-    res.json({ rows: rows.rows, total: total.n });
+    res.json({ from, to, per, firstDay: first, rows: rows.rows, average });
   });
 
   router.get('/planning', async (req, res) => {
@@ -60,9 +76,10 @@ export function dataRouter() {
     res.json(await changePlan({ action, plannedId: id }, 'You', today()));
   });
 
-  router.get('/trends', async (_req, res) => res.json(await loadTrends()));
+  router.get('/trends', async (req, res) => res.json(await runningPeriod(...period(req.query))));
   router.get('/weight', async (_req, res) => res.json({ today: today(), weighIns: await weighIns('0001-01-01', '9999-12-31') }));
-  router.get('/load', async (_req, res) => res.json(await loadAndRecovery()));
+  router.get('/load', async (req, res) => res.json(await loadPeriod(...period(req.query))));
+  router.get('/recovery', async (req, res) => res.json(await recoveryPeriod(...period(req.query))));
 
   // Everything stored under one key: an activity id or a day.
   router.get('/records/:source/:key', async (req, res) => {

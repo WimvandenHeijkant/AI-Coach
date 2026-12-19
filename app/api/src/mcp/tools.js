@@ -225,17 +225,17 @@ export const TOOLS = [
   },
   {
     name: 'get_training_load', title: 'Training load and load focus',
-    description: 'Per day: acute load (Garmin\'s load of about the last 7 days), chronic load (the long-term load), the range Garmin calls optimal for the acute load, their ratio and the training status; and the exercise load of that day, for training and for movement. Also the current load focus: the load of the last 4 weeks that was anaerobic, high aerobic and low aerobic, each with its target range. At most 400 days.',
+    description: 'Per day: acute load (Garmin\'s load of about the last 7 days), chronic load (the long-term load), the range Garmin calls optimal for the acute load, their ratio and the training status; and the exercise load of that day, for training and for movement. Also the load focus: the load of the 4 weeks until "to" that was anaerobic, high aerobic and low aerobic, each with its target range. At most 400 days.',
     input: range,
     async run(args) {
       checkRange(args, 400);
-      const [balance, focus, exercise] = await Promise.all([loadBalance(args.from, args.to), loadFocus(), exerciseLoad(args.from, args.to)]);
+      const [balance, focus, exercise] = await Promise.all([loadBalance(args.from, args.to), loadFocus(args.to), exerciseLoad(args.from, args.to)]);
       const days = new Map(balance.map((b) => [b.day, balanceRow(b)]));
       for (const [d, list] of Map.groupBy(exercise, (e) => e.day)) {
         const of = (as) => round(sum(list.filter((e) => e.as === as), (e) => e.load), 0);
         days.set(d, { day: d, ...days.get(d), exerciseLoadTraining: of('training'), exerciseLoadMovement: of('movement') });
       }
-      return { ...args, loadFocusLast4Weeks: focus && { ...focus, parts: focus.parts.map((p) => tidy({ ...p, load: round(p.load, 0) })) },
+      return { ...args, loadFocus4WeeksUntilEnd: focus && { ...focus, parts: focus.parts.map((p) => tidy({ ...p, load: round(p.load, 0) })) },
         days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)) };
     },
   },

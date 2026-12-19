@@ -154,6 +154,21 @@ def test_secret_is_not_announced(made, tmp_path):
     assert Worker(None, Withings(tmp_path / "x", "id", ""), tmp_path).manifest["login"]["clientId"] is None
 
 
+def test_client_id_and_secret_from_the_gui(tmp_path):
+    fake, api = FakeWithings(), MemoryApi()
+    orders, seen = [{"command": "configure", "clientId": "new", "clientSecret": "secret"}, {"command": "login", "code": "good", "redirectUri": "u"}], []
+    api.poll, api.register = lambda: orders.pop(0), seen.append
+    make = lambda: Worker(api, Withings(tmp_path / "t.json", "", "", url="http://x", http=fake), tmp_path, log=lambda *_: None)
+    worker = make()
+    assert worker.manifest["login"]["clientId"] is None
+    worker.step()
+    worker.step()
+    assert seen[0]["login"]["clientId"] == "new" and "secret" not in json.dumps(seen[0]).replace('"clientSecret"', "")
+    assert api.logins == [("connected", None)]
+    assert (tmp_path / "app.json").stat().st_mode & 0o777 == 0o600
+    assert make().withings.client_secret == "secret"   # after a restart
+
+
 def test_local_day():
     assert local_day(1797548400, "Europe/Amsterdam") == "2026-12-18"
     assert local_day(1797548400, None) == "2026-12-18"
