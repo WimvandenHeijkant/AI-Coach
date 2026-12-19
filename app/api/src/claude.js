@@ -18,7 +18,7 @@ const problem = (message, status = 502) => Object.assign(new Error(message), { s
 // What went wrong, in words for the athlete.
 export function explainError(e) {
   if (e.explain) return e;
-  if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return problem('Claude does not accept the API key. Enter a new one in the coach settings.', 400);
+  if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return problem('Claude does not accept the API key. Enter a new one in the settings.', 400);
   if (e instanceof Anthropic.RateLimitError) return problem('Claude is busy, or the limit of your account is reached. Try again later.', 429);
   if (e instanceof Anthropic.APIConnectionError) return problem('Claude cannot be reached.');
   if (e instanceof Anthropic.BadRequestError && /credit balance/i.test(e.message)) return problem('Your Claude account has no credit left. Add some in the Claude Console.', 400);

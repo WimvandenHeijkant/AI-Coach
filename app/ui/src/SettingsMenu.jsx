@@ -11,7 +11,7 @@ const Switch = ({ label, on, onChange }) => (
 );
 
 // tabs: [{ id, label }] that can be shown or hidden
-export function SettingsMenu({ name, dark, onTheme, tabs, visible, onToggle, onCoach, onSignOut }) {
+export function SettingsMenu({ name, dark, onTheme, tabs, visible, onToggle, signedIn, onSignOut }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -31,7 +31,7 @@ export function SettingsMenu({ name, dark, onTheme, tabs, visible, onToggle, onC
       {open && (
         <div className="absolute right-0 top-full z-50 w-64 bg-surface border border-border rounded-lg shadow-lg divide-y divide-border overflow-hidden">
           <button type="button" onClick={onTheme} className={item}>{dark ? 'Light' : 'Dark'} mode</button>
-          {onCoach && <button type="button" onClick={() => { setOpen(false); onCoach(); }} className={item}>Coach settings</button>}
+          {signedIn && <a href="#settings" onClick={() => setOpen(false)} className={`block ${item}`}>Settings and API key</a>}
           {tabs.length > 0 && (
             <div className="px-4 py-2.5">
               <p className="text-xs font-semibold text-text-muted mb-1">Visible tabs</p>

@@ -147,14 +147,15 @@ export async function checkCoach() {
 export async function coachState() {
   const day = today();
   if (!await hasKey()) return { connected: false, settings: await settingsNow() };
-  const [settings, list, { night }, plan, month] = await Promise.all([settingsNow(), messages(addDays(day, -1), day), due(), loadPlan(day, addDays(day, 1)),
-    db.queryOne(`SELECT count(*)::int AS messages, COALESCE(sum("inputTokens"), 0)::int AS input, COALESCE(sum("outputTokens"), 0)::int AS output FROM "CoachMessages" WHERE day >= date_trunc('month', $1::date)`, [day])]);
+  const [settings, list, { night }, plan, month, tests] = await Promise.all([settingsNow(), messages(addDays(day, -1), day), due(), loadPlan(day, addDays(day, 1)),
+    db.queryOne(`SELECT count(*)::int AS messages, COALESCE(sum("inputTokens"), 0)::int AS input, COALESCE(sum("outputTokens"), 0)::int AS output FROM "CoachMessages" WHERE day >= date_trunc('month', $1::date)`, [day]),
+    db.queryOne(`SELECT count(*) FILTER (WHERE "inputTokens" > 0)::int AS n, COALESCE(sum("inputTokens"), 0)::int AS input, COALESCE(sum("outputTokens"), 0)::int AS output FROM "LabTests" WHERE "createdAt" >= date_trunc('month', $1::date)`, [day])]);
   const names = Object.fromEntries(plan.entries.flatMap((e) => [[e.plannedId, e.name], ...e.activities.map((a) => [a.id, a.name])]));
   const latest = [...new Map(list.toReversed().map((m) => [`${m.day} ${m.kind} ${m.about}`, m])).values()].reverse().map((m) => ({ ...m, aboutName: names[m.about] ?? null }));
   return { connected: true, settings, today: day, working, problem: failed?.message ?? null,
     messages: latest.filter((m) => m.day === day), waiting: settings.automatic && !latest.some((m) => m.day === day && m.kind === 'morning') && !(night?.sleepScore != null && night?.hrv != null),
     workouts: plan.entries.filter((e) => e.status === 'planned' && e.plannedId).map((e) => ({ id: e.plannedId, day: e.day, name: e.name })),
-    month: { messages: month.messages, dollars: dollars(month.input, month.output) } };
+    month: { messages: month.messages, tests: tests.n, dollars: dollars(month.input + tests.input, month.output + tests.output) } };
 }
 const place = z.object({ name: z.string().min(1).max(120), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) });
 const settingsShape = z.strictObject({ automatic: z.boolean(), language: z.enum(['nl', 'en']), place: place.nullable() });

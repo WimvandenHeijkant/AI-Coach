@@ -85,7 +85,7 @@ an assistant reads goes to its supplier. `OIDC_REQUIRED_GROUP` applies here too.
 ## The coach
 
 A short message by Claude: in the morning once HRV and sleep score are in, after a training, and when you ask. It looks at sleep,
-load, the plan, your notes, professional tests and, if you enter a place, the weather. Set it up under **Settings > Coach settings**
+load, the plan, your notes, professional tests and, if you enter a place, the weather. Set it up under **Settings and API key** (menu at the top right)
 with an API key from the [Claude Console](https://platform.claude.com/settings/keys).
 
 - The key is kept in the `web_secrets` volume, in a file only the `web` container reads. It is not in the database, the log or a backup of `data/`.

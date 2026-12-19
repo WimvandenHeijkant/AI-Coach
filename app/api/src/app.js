@@ -52,7 +52,7 @@ export function createApp() {
   app.use((err, _req, res, _next) => {
     const status = err.status || 500;
     if (status >= 500) console.error('Request failed:', err.code || '', err.message);
-    res.status(status).json({ error: status >= 500 ? 'Internal error' : err.message });
+    res.status(status).json({ error: status >= 500 && !err.explain ? 'Internal error' : err.message });
   });
   return app;
 }

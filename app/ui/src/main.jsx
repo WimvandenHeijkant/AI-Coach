@@ -6,9 +6,9 @@ import CrawlersPage from './CrawlersPage.jsx';
 import DashboardPage from './DashboardPage.jsx';
 import { AuthPage, SignIn } from './Auth.jsx';
 import { ActivitiesPage, DailyPage } from './DataPages.jsx';
-import { CoachDialog } from './Coach.jsx';
 import MeasurementsPage from './MeasurementsPage.jsx';
 import NotesPage from './NotesPage.jsx';
+import SettingsPage from './SettingsPage.jsx';
 import { SettingsMenu } from './SettingsMenu.jsx';
 import { Notice } from './ui.jsx';
 import './index.css';
@@ -21,10 +21,11 @@ const PAGES = {
   daily: ['Daily values', DailyPage],
   measurements: ['Measurements', MeasurementsPage],
   crawlers: ['Crawlers', CrawlersPage],
+  settings: ['Settings', SettingsPage, 'menu'],   // from the menu at the top right
   assistants: ['AI assistants', AssistantsPage, 'optional'],
   authentication: ['Authentication', AuthPage, 'optional'],
 };
-const OPTIONAL = Object.entries(PAGES).filter(([, p]) => p[2]).map(([id, [label]]) => ({ id, label }));
+const OPTIONAL = Object.entries(PAGES).filter(([, p]) => p[2] === 'optional').map(([id, [label]]) => ({ id, label }));
 // '#dashboard/load' is the page dashboard, opened at load.
 const fromHash = () => {
   const [page, ...path] = window.location.hash.slice(1).split('/');
@@ -38,12 +39,6 @@ function App() {
   const [auth, setAuth] = useState(null);
   const [visible, setVisible] = useState([]);
   const [error, setError] = useState(null);
-  const [coach, setCoach] = useState(false);
-  useEffect(() => {
-    const show = () => setCoach(true);
-    window.addEventListener('coach-settings', show);
-    return () => window.removeEventListener('coach-settings', show);
-  }, []);
   useEffect(() => {
     const load = () => api('auth/me').then(setAuth, (e) => setError(e.message));
     load();
@@ -89,12 +84,11 @@ function App() {
             ))}
           </nav>
           <SettingsMenu name={auth?.user?.name} dark={dark} onTheme={switchTheme} tabs={signedIn ? OPTIONAL : []} visible={visible}
-            onToggle={toggleTab} onCoach={signedIn && (() => setCoach(true))} onSignOut={auth?.user && signOut} />
+            onToggle={toggleTab} signedIn={signedIn} onSignOut={auth?.user && signOut} />
         </div>
       </header>
       <main className="max-w-7xl mx-auto p-4 sm:p-6">
         {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
-        {signedIn && coach && <CoachDialog onClose={() => setCoach(false)} />}
         {signedIn ? <Page auth={auth} path={path} /> : auth && <SignIn />}
       </main>
     </>
