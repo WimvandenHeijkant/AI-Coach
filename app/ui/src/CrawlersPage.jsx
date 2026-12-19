@@ -17,6 +17,7 @@ const CONNECTION = {
 
 const PHASE = {
   recent_days: () => 'Fetching the last 7 days',
+  last_year: (s) => `Fetching a year of sleep and recovery${s.position ? `: ${day(s.position)}` : ''}`,
   recent_ranges: () => 'Fetching recent trends and planning',
   snapshots: () => 'Fetching profile, records and devices',
   activities: (s) => `Fetching activities${s.activitiesChecked ? `: ${number(s.activitiesChecked)} checked` : ''}`,

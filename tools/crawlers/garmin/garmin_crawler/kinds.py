@@ -95,6 +95,10 @@ DAILY = {
     "lifestyle_logging": lambda g, d: g.get_lifestyle_logging_data(d),
 }
 
+# The part of a day that matters most: sleep, recovery and resting heart rate.
+# The last year of these comes before all other history.
+DAY_ESSENTIALS = (DAY_SUMMARY, "sleep", "hrv")
+
 # Fetched per activity, next to the original file. ACTIVITY itself is the entry
 # from the activity list and is stored last: it marks the activity as complete.
 ACTIVITY = "activity"

@@ -163,7 +163,7 @@ def test_failed_refresh_keeps_existing_data():
 def test_kind_the_old_watch_lacked_is_not_searched_forever():
     g, api = FakeGarmin(days=500, hrv_days=30, activities=0), MemoryApi()
     run(g, api)
-    assert 180 < g.count("get_hrv_data") < 230 and g.count("get_sleep_data") == 500
+    assert 180 < g.count("get_hrv_data") <= 366 and g.count("get_sleep_data") == 500
 
 
 def test_history_pauses_at_the_time_limit():
@@ -175,6 +175,30 @@ def test_history_pauses_at_the_time_limit():
     run(g, api)
     assert ("sleep", g.first.isoformat()) in api.rows
     assert len(api.files) == 3
+
+
+def test_sleep_of_the_last_year_comes_before_activities():
+    g, api = FakeGarmin(days=100), MemoryApi()
+    run(g, api)
+    names = [c[0] for c in g.calls]
+    first_file = names.index("download_activity")
+    assert names[:first_file].count("get_sleep_data") == 100
+    assert names[:first_file].count("get_steps_data") == 7
+    assert names.count("get_sleep_data") == 100 and names.count("get_steps_data") == 100
+
+
+def test_activities_leave_time_for_the_rest():
+    g, api = FakeGarmin(days=400), MemoryApi()
+    clock = mock.Mock(return_value=0.0)
+    count = g._get_activities
+    def late(start, limit):
+        clock.return_value = 0.6 * 3600     # past half of a run of an hour
+        return count(start, limit)
+    g._get_activities = late
+    with mock.patch("garmin_crawler.sync.time.monotonic", clock):
+        assert run(g, api, max_hours=1)[0] == "completed"
+    assert not api.files
+    assert ("steps", g.first.isoformat()) in api.rows
 
 
 def test_snapshot_is_stored_again_only_when_it_changed():

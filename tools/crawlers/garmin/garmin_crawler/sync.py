@@ -41,14 +41,15 @@ class Sync:
         self.off = set(off)                 # kinds switched off in the GUI
         self.oldest = max(FIRST_DAY, history_from or FIRST_DAY)
         self.checked_at = time.monotonic()
-        self.deadline = time.monotonic() + max_hours * 3600
+        self.started = time.monotonic()
+        self.deadline = self.started + max_hours * 3600
 
     # ── run ──────────────────────────────────────────────────────────────
     def run(self) -> str:
         self.run_id = self.api.start_run()
         status, message = "completed", None
         try:
-            for phase in (self.recent_days, self.recent_ranges, self.snapshots, self.activities, self.ranges, self.older_days):
+            for phase in (self.recent_days, self.recent_ranges, self.snapshots, self.last_year, self.activities, self.ranges, self.older_days):
                 self.phase = phase.__name__
                 self.log(f"Phase: {self.phase}")
                 self.progress()
@@ -189,6 +190,16 @@ class Sync:
             if latest is None or latest["hash"] != fingerprint(payload):
                 self.put(kind, key, key, "ok", payload, fingerprint(payload))
 
+    def last_year(self):
+        active = {k: v for k, v in self.wanted(kinds.DAILY).items() if k in kinds.DAY_ESSENTIALS}
+        for n in range(RECENT_DAYS, 366):
+            day = self.today - timedelta(days=n)
+            if day < self.oldest:
+                return
+            self.check_time()
+            self.stats["position"] = day.isoformat()
+            self.one_day(day, active)
+
     def activities(self):
         if kinds.ACTIVITY in self.off:
             return
@@ -196,7 +207,10 @@ class Sync:
         while True:
             page = self.fetch(lambda g, s: g.get_activities(s, size), start) or []
             for activity in page:
-                self.check_time()
+                # Leave half of the run for the rest of the history.
+                if time.monotonic() > (self.started + self.deadline) / 2:
+                    self.log(f"Activities checked: {start}; the next run continues")
+                    return
                 if (activity.get("startTimeLocal") or "9999")[:10] >= self.oldest.isoformat():
                     self.one_activity(clean(activity))
                 start += 1
