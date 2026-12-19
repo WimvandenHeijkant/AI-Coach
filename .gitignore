@@ -1,0 +1,34 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+id_*
+*token*.json
+*credentials*.json
+secrets/
+.garth/
+.garminconnect/
+
+# Claude Code local state
+.claude/settings.local.json
+.claude/.credentials.json
+
+# Personal data and exports
+data/
+exports/
+*.fit
+*.gpx
+*.sqlite
+*.sqlite3
+*.db
+
+# Build output and dependencies
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.venv/
+*.log
+.DS_Store
