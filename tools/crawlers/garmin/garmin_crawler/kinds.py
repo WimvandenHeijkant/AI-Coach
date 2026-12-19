@@ -29,6 +29,12 @@ SNAPSHOTS = {
     "courses": lambda g: g.get_courses(),
     "primary_event": lambda g: g.get_primary_event(),
     "ecg": lambda g: g.get_ecg_list(page_size=100),
+    "profile_base": lambda g: g.get_user_profile_base(),
+    "profile_statistics": lambda g: g.get_user_statistics(),
+    "wellness_goals": lambda g: g.get_user_goals(),
+    "primary_training_device": lambda g: g.get_primary_training_device(),
+    "gear_stats": lambda g: _gear_stats(g),
+    "one_rep_max": lambda g: g.get_one_rep_max(),
 }
 
 # Fetched per block of 28 days, the longest range every endpoint accepts.
@@ -51,6 +57,13 @@ RANGES = {
     "health_status": lambda g, a, b: g.get_health_status_range(a, b),
     "heat_altitude_acclimation": lambda g, a, b: g.get_heat_altitude_acclimation_range(a, b),
     "hydration": lambda g, a, b: g.get_daily_hydration_stats(a, b),
+    "nutrition": lambda g, a, b: g.get_calorie_summary(a, b),
+    "health_snapshots": lambda g, a, b: g.get_health_snapshots_range(a, b),
+    "glucose": lambda g, a, b: g.get_glucose_data_range(a, b),
+    "manual_stress": lambda g, a, b: g.get_manual_stress_levels(a, b),
+    "running_tolerance": lambda g, a, b: g.get_running_tolerance(a, b, "daily"),
+    "running_economy": lambda g, a, b: g.get_running_economy_range(a, b),
+    "power_to_weight": lambda g, a, b: g.get_power_to_weight_range(a, b),
     "calendar_events": lambda g, a, b: g.get_calendar_events(a, b),
     "scheduled_workouts": lambda g, a, b: g.get_scheduled_workouts_by_period(a, b),
 }
@@ -73,6 +86,7 @@ DAILY = {
     "floors": lambda g, d: g.get_floors(d),
     "intensity_minutes": lambda g, d: g.get_intensity_minutes_data(d),
     "training_status": lambda g, d: g.get_training_status(d),
+    "movement": lambda g, d: g.get_daily_movement(d),
     "all_day_events": lambda g, d: g.get_all_day_events(d),
     "lifestyle_logging": lambda g, d: g.get_lifestyle_logging_data(d),
 }
@@ -91,6 +105,11 @@ ACTIVITY_DETAILS = {
     "activity_weather": lambda g, i: g.get_activity_weather(i),
     "activity_exercise_sets": lambda g, i: g.get_activity_exercise_sets(i),
     "activity_gear": lambda g, i: g.get_activity_gear(i),
+    # Up to 2000 points per activity. The recording has every second; this adds
+    # the values Garmin calculates afterwards, ready to draw.
+    "activity_series": lambda g, i: g.get_activity_details(i),
+    "activity_power_curve": lambda g, i: g.get_activity_power_curve(i),
+    "activity_workouts": lambda g, i: g.get_activity_workouts(i),
 }
 
 
@@ -101,3 +120,12 @@ def _all_pages(call, size=100):
         items += page
         if len(page) < size:
             return items
+
+
+def _gear_stats(g):
+    """Total distance and use per shoe, bike and so on."""
+    gear = g.get_gear_list(limit=100) or []
+    if isinstance(gear, dict):
+        gear = next((v for v in gear.values() if isinstance(v, list)), [])
+    ids = [item.get("uuid") or item.get("gearUuid") for item in gear]
+    return {i: g.get_gear_stats(i) for i in ids if i}
