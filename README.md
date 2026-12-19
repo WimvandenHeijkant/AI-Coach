@@ -82,6 +82,29 @@ Assistants can read the data, save notes (how you feel, why training went differ
 cannot change measured data or delete anything. Notes are in the `"Notes"` table. GPS coordinates, personal details and device numbers are left out (`app/api/src/mcp/private.js`); the rest of what
 an assistant reads goes to its supplier. `OIDC_REQUIRED_GROUP` applies here too.
 
+## The coach
+
+A short message by Claude: in the morning once HRV and sleep score are in, after a training, and when you ask. It looks at sleep,
+load, the plan, your notes, professional tests and, if you enter a place, the weather. Set it up under **Settings > Coach settings**
+with an API key from the [Claude Console](https://platform.claude.com/settings/keys).
+
+- The key is kept in the `web_secrets` volume, in a file only the `web` container reads. It is not in the database, the log or a backup of `data/`.
+- Training, sleep, weight, notes and plan go to Anthropic with every message. Routes, places and personal details are left out, by the same
+  rules as for AI assistants. The weather comes from Open-Meteo, which gets the place rounded to about 10 km.
+- At most 20 messages a day. If Claude declines a question by mistake, Anthropic lets another model answer it.
+
+## Measurements
+
+- **Professional tests.** Upload the PDF of, say, a lactate test. Claude reads the values (the whole PDF goes to Anthropic) and they count only
+  once you have checked them. The PDFs are in `data/files/tests`.
+- **Power meters.** A correction in percent for a meter that is off, applied to every ride with it. The data as Garmin sent it stays as it is
+  (`"RawRecords"`), and so does Garmin's training load. The proposal compares watts at the same heart rate between
+  meters, in rides outside within 60 days of each other; which of the two is right is up to you.
+- **Sensors** that were connected during activities.
+
+A done workout shows how much of the planned time it was. If it was started as a workout on the watch, each step is compared with its lap
+(`app/api/src/execution.js`).
+
 ## Good to know
 
 - Garmin has no official API for personal use. This uses the unofficial
@@ -89,7 +112,7 @@ an assistant reads goes to its supplier. `OIDC_REQUIRED_GROUP` applies here too.
 - Not fetched: golf and menstrual cycle data. Add a line in
   `tools/crawlers/garmin/garmin_crawler/kinds.py` to fetch more.
 - The ports only listen on this machine. Turn sign-in on before publishing the GUI.
-- **Back up** the `ai-coach_postgres_data` volume, `data/files` and `.env`. None of them are in git.
+- **Back up** the `ai-coach_postgres_data` volume, `data/files` and `.env`. The Claude key can simply be entered again. None of them are in git.
 
 ## Tests
 

@@ -108,3 +108,26 @@ export function Ring({ value, most, color: stroke, gap = 0, children }) {
     </div>
   );
 }
+
+// ── how much of a planned session was done ───────────────────────────────
+// A circle that fills up with the share of the planned time; with a ring around it when it was clearly more.
+const FULL = 0.95, MORE = 1.1;
+export const shareText = (share) => `${number(share * 100)}% of the planned time`;
+export function DoneMark({ share, className = '' }) {
+  const part = share >= FULL ? 1 : Math.max(0.04, share), more = share > MORE, r = more ? 4.2 : 6, angle = 2 * Math.PI * part;
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" className={`inline-block w-3.5 h-3.5 align-[-2px] ${className}`}>
+      <circle cx="8" cy="8" r={more ? 7 : 6} fill="none" stroke="var(--mark-good)" strokeWidth="1.6" />
+      {part === 1 ? <circle cx="8" cy="8" r={r} fill="var(--mark-good)" />
+        : <path d={`M8 8V${8 - r}A${r} ${r} 0 ${part > 0.5 ? 1 : 0} 1 ${8 + r * Math.sin(angle)} ${8 - r * Math.cos(angle)}Z`} fill="var(--mark-good)" />}
+    </svg>
+  );
+}
+
+// The work blocks of a workout against the plan, in a few words.
+export function workText(w) {
+  if (!w?.planned) return null;
+  if (w.planned === 1) return w.missing ? 'main block not done' : w.short ? 'main block too short' : w.hard ? 'harder than planned' : w.easy ? 'easier than planned' : 'as planned';
+  const off = [['hard', 'too hard'], ['easy', 'too easy'], ['short', 'too short'], ['missing', 'not done']].filter(([k]) => w[k]).map(([k, text]) => `${w[k]} ${text}`);
+  return `${w.good} of ${w.planned} blocks as planned${off.length ? ` (${off.join(', ')})` : ''}`;
+}

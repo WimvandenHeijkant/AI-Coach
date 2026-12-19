@@ -5,6 +5,7 @@ const PATHS = {
   strength: <path d="M3 10v4M6 7v10M6 12h12M18 7v10M21 10v4" />,
   walking: <><circle cx="13" cy="4.500" r="1.800" /><path d="M12.500 8l-1.500 6 3 3 1 4.500M11 14l-3 7M12.500 8l-4 2.500-.5 3M12.500 8l2.500 3.500 3 1" /></>,
   other: <><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></>,
+  coach: <><path d="M4 5.5h16v10.500H11l-4.500 3.500v-3.500H4z" /><path d="M7.500 11h2l1.500-2.500 2 4 1.200-1.500h2.300" /></>,
   status: <path d="M4 20v-4M9 20v-8M14 20V9M19 20V4M3 9l5-4 4 2 5-5" />,
   load: <><path d="M4 16a8 8 0 1 1 16 0" /><path d="M12 16l4-5" /></>,
   focus: <><circle cx="12" cy="7" r="3.200" /><circle cx="7" cy="16" r="3.200" /><circle cx="17" cy="16" r="3.200" /></>,

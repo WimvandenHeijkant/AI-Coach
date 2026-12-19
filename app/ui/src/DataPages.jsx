@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import ActivityPage from './ActivityPage.jsx';
 import { useApi } from './api.js';
 import { day, duration, moment, number, weekday, words } from './format.js';
 import { CountsAs } from './CountsAs.jsx';
@@ -10,10 +11,16 @@ import { Button, Modal, Notice, Pager, Table, inputStyle } from './ui.jsx';
 const SIZE = 50;
 const unit = (v, u, digits) => (v == null ? '–' : `${number(v, digits)} ${u}`);
 
-export function ActivitiesPage() {
+export const activityLink = (a) => `#activities/${a.source ?? 'garmin'}/${encodeURIComponent(a.id)}`;
+export const openActivity = (a) => { window.location.hash = activityLink(a); };
+
+export function ActivitiesPage({ path: [source, id] }) {
+  return id ? <ActivityPage key={id} source={source} id={decodeURIComponent(id)} /> : <Activities />;
+}
+
+function Activities() {
   const [text, setText] = useState('');
   const [query, setQuery] = useState({ search: '', type: '', offset: 0 });
-  const [open, setOpen] = useState(null);
   useEffect(() => {   // search once typing pauses
     const timer = setTimeout(() => setQuery((q) => (q.search === text ? q : { ...q, search: text, offset: 0 })), 300);
     return () => clearTimeout(timer);
@@ -41,7 +48,7 @@ export function ActivitiesPage() {
           <Tile label="Distance" value={unit(data.sums.km, 'km')} /><Tile label="Climb" value={unit(data.sums.climb, 'm')} /><Tile label="Load" value={number(data.sums.load)} />
         </div>
       )}
-      {data && <Table rows={data.rows} rowKey={(r) => r.id} onOpen={setOpen}
+      {data && <Table rows={data.rows} rowKey={(r) => r.id} onOpen={openActivity}
         empty={query.search || query.type || data.firstDay ? 'No activities match.' : 'No activities yet. They appear here once the Garmin sync has fetched them.'}
         columns={[
           { label: 'Date', render: (r) => day(r.day) },
@@ -56,7 +63,6 @@ export function ActivitiesPage() {
           { label: 'Load', right: true, render: (r) => number(r.trainingLoad) },
         ]} />}
       {data && <Pager {...query} size={SIZE} total={data.total} onChange={(offset) => setQuery({ ...query, offset })} />}
-      {open && <RecordsDialog title={open.name ?? 'Activity'} source={open.source} id={open.id} onClose={() => setOpen(null)} />}
     </>
   );
 }

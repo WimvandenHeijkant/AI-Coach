@@ -1,5 +1,6 @@
 // Read side for the GUI: readable lists, and the raw record behind any of them.
 import express, { Router } from 'express';
+import { loadActivity } from '../activity.js';
 import { weighIns } from '../body.js';
 import * as db from '../db/connection.js';
 import { classify, setLabel } from '../classify.js';
@@ -89,6 +90,12 @@ export function dataRouter() {
   });
 
   // Everything stored under one key: an activity id or a day.
+  router.get('/activity/:source/:id', async (req, res) => {
+    const found = await loadActivity(req.params.source, req.params.id);
+    if (!found) return res.status(404).json({ error: 'No such activity' });
+    res.json(found);
+  });
+
   router.get('/records/:source/:key', async (req, res) => {
     const { rows } = await db.query(
       `SELECT kind, status, payload, "fetchedAt" FROM "RawRecords"

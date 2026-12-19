@@ -32,6 +32,8 @@ services:
       DATABASE_URL: "postgres://ai_coach:${POSTGRES_PASSWORD}@postgres:5432/ai_coach"
       CRAWLER_API_KEY: "${CRAWLER_API_KEY:?run ./setup.sh first}"
       FILES_DIR: /data/files
+      SECRETS_DIR: /data/secrets
+      TZ: "${TZ:-Europe/Amsterdam}"
       # Sign-in with OpenID Connect; see the Authentication page for the steps.
       AUTH_ENABLED: "${AUTH_ENABLED:-false}"
       OIDC_ISSUER: "${OIDC_ISSUER:-}"
@@ -46,6 +48,7 @@ services:
       - "127.0.0.1:${WEB_PORT:-3001}:3001"
     volumes:
       - "${FILES_PATH:-./data/files}:/data/files"
+      - web_secrets:/data/secrets   # the Claude API key, entered in the GUI
     depends_on:
       postgres: { condition: service_healthy }
     security_opt: ["no-new-privileges:true"]
@@ -88,5 +91,6 @@ services:
 
 volumes:
   postgres_data:
+  web_secrets:
   garmin_tokens:
   withings_tokens:

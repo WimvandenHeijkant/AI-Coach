@@ -30,9 +30,15 @@ export async function loadPlan(from, to) {
     db.query(`SELECT a.source, a.id, a.day::text AS day, a."startTime", a.name, a.type, a."durationSeconds"::float AS seconds,
                      a."distanceKm"::float AS km, a."averageHeartRate"::float AS "heartRate", a."trainingLoad"::float AS load,
                      a."workoutId", a."aboveZone1Seconds"::float, a.label, a."labelBy",
-                     CASE WHEN w.key IS NOT NULL THEN jsonb_build_object('name', w.payload#>>'{0,workoutName}', 'steps', w.payload#>'{0,steps}') END AS workout
+                     CASE WHEN w.key IS NOT NULL THEN jsonb_build_object('name', w.payload#>>'{0,workoutName}', 'steps', w.payload#>'{0,steps}') END AS workout,
+                     -- the laps of a workout, with the planned step each belongs to
+                     CASE WHEN w.key IS NOT NULL THEN (SELECT jsonb_agg(jsonb_build_object('step', l->'wktStepIndex', 'seconds', l->'duration', 'metres', l->'distance', 'heartRate', l->'averageHR', 'speed', l->'averageSpeed',
+                         'power', json_number(l, 'averagePower') * (1 + COALESCE(p.percent, 0) / 100)) ORDER BY json_number(l, 'lapIndex'))
+                       FROM "RawRecords" t, jsonb_array_elements(CASE WHEN jsonb_typeof(t.payload->'lapDTOs') = 'array' THEN t.payload->'lapDTOs' ELSE '[]' END) l
+                       WHERE t.source = a.source AND t.kind = 'activity_splits' AND t.key = a.id AND t.status = 'ok') END AS laps
               FROM "Activities" a
               LEFT JOIN "RawRecords" w ON w.source = a.source AND w.kind = 'activity_workouts' AND w.key = a.id AND w.status = 'ok'
+              LEFT JOIN "PowerMeters" p ON w.key IS NOT NULL AND a."averagePower" IS NOT NULL AND p.serial = power_meter(a.source, a.id)
               WHERE a.day BETWEEN $1 AND $2 ORDER BY a."startTime"`, range),
     db.queryOne(`SELECT (SELECT min(day)::text FROM "Activities") AS "syncedFrom",
                         (SELECT min(e->>'calendarDate') FROM "RawRecords" r, jsonb_array_elements(CASE WHEN jsonb_typeof(r.payload) = 'array' THEN r.payload ELSE '[]' END) e

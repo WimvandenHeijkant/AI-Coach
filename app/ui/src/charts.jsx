@@ -22,7 +22,7 @@ function ticks(min, max, smallest = 0, count = 4) {
   const list = [];
   for (let i = Math.floor(min / step); ; i += 1) {
     list.push(i * step);
-    if (i * step >= max) return { list, digits: Math.max(0, step % 1 ? (step * 10 % 1 ? 2 : 1) : 0) };
+    if (i * step >= max && list.length > 1) return { list, digits: Math.max(0, step % 1 ? (step * 10 % 1 ? 2 : 1) : 0) };
   }
 }
 
@@ -55,11 +55,11 @@ const Legend = ({ items }) => (
   </div>
 );
 
-function Grid({ scale, y, width, unit }) {
+function Grid({ scale, y, width, unit, format }) {
   return scale.list.map((v) => (
     <g key={v}>
       <line x1={LEFT} x2={width} y1={y(v)} y2={y(v)} stroke="var(--ia-border)" />
-      <text x={LEFT - 6} y={y(v) + 4} textAnchor="end" className="fill-text-muted text-[11px] tabular-nums">{number(v, scale.digits)}{unit}</text>
+      <text x={LEFT - 6} y={y(v) + 4} textAnchor="end" className="fill-text-muted text-[11px] tabular-nums">{format ? format(v) : number(v, scale.digits)}{unit}</text>
     </g>
   ));
 }
@@ -182,9 +182,12 @@ export function TrendChart({ points, window: size = 5, color, unit = '', digits 
 // data: [{ key, label, title, values: { [line.id]: number | null }, band: [low, high] | null }], one per day, gaps included.
 // A line has `color`, and may have `dots`, `dash`, or `mark(d)`: a shape per day instead of a line, { label, color, shape }.
 // A day without a label gets none on the axis. Lines up with a ColumnChart of the same days.
-export function LineChart({ data, lines, band, unit = '', digits = 0, label, table = true, zero }) {
+// format(value) replaces the number, axis(value) the one at the side; onActive(index or null) follows the reader.
+export function LineChart({ data, lines, band, unit = '', digits = 0, label, table = true, zero, format, axis = format, onActive }) {
   const [ref, width] = useWidth();
   const [active, setActive] = useState(null);
+  const show = format ?? ((v) => `${number(v, digits)}${unit}`);
+  useEffect(() => { onActive?.(active); }, [active]);
   const values = data.flatMap((d) => [...lines.map((l) => d.values[l.id]), ...(band && d.band ? d.band : [])]).filter((v) => v != null);
   const scale = ticks(Math.min(...values, ...(zero ? [0] : [])), Math.max(...values), 10 ** -digits);
   const plot = HEIGHT - TOP - BOTTOM, [low, high] = [scale.list[0], scale.list.at(-1)], step = (width - LEFT) / data.length;
@@ -218,7 +221,7 @@ export function LineChart({ data, lines, band, unit = '', digits = 0, label, tab
                 .flatMap(([i, side]) => (part.length > 1 ? [`${x(i)},${y(data[i].band[side])}`]
                   : [-1, 1].map((s) => `${x(i) + (side ? s : -s) * step / 2},${y(data[i].band[side])}`))).join(' ')} />
             ))}
-            <Grid scale={scale} y={y} width={width} unit="" />
+            <Grid scale={scale} y={y} width={width} unit="" format={axis} />
             {labels.map((l) => <text key={l.i} x={Math.min(x(l.i), width - l.text.length * 3)} y={HEIGHT - 6} textAnchor="middle" className="fill-text-muted text-[11px]">{l.text}</text>)}
             {lines.filter((l) => !l.mark).map((l) => stretches((v) => v.values[l.id] != null).map((part) => (
               <g key={`${l.id} ${part[0]}`}>
@@ -233,7 +236,7 @@ export function LineChart({ data, lines, band, unit = '', digits = 0, label, tab
               {lines.map((l) => d.values[l.id] != null && <circle key={l.id} cx={x(active)} cy={y(d.values[l.id])} r="5" fill={l.color} stroke="var(--ia-surface)" strokeWidth="2" />)}</>}
           </svg>
         )}
-        {d && <Tip x={x(active)} width={width} title={d.title} rows={[...lines.map((l) => ({ ...l, ...(l.mark && d.values[l.id] != null && { color: l.mark(d).color, label: `${l.label}, ${l.mark(d).label.toLowerCase()}` }), value: d.values[l.id] == null ? '–' : `${number(d.values[l.id], digits)}${unit}` })),
+        {d && <Tip x={x(active)} width={width} title={d.title} rows={[...lines.map((l) => ({ ...l, ...(l.mark && d.values[l.id] != null && { color: l.mark(d).color, label: `${l.label}, ${l.mark(d).label.toLowerCase()}` }), value: d.values[l.id] == null ? '–' : show(d.values[l.id]) })),
           ...(band ? [{ label: band.label, value: range(d.band) }] : [])]} />}
       </div>
       {table && <details className="text-xs mt-2">
@@ -241,7 +244,7 @@ export function LineChart({ data, lines, band, unit = '', digits = 0, label, tab
         <div className="max-h-60 overflow-auto"><table className="mt-2 w-full tabular-nums">
           <thead><tr><th className="text-left py-1" />{[...lines, ...(band ? [band] : [])].map((l) => <th key={l.label} className="text-right py-1 pl-2 font-medium">{l.label}</th>)}</tr></thead>
           <tbody>{data.map((r) => <tr key={r.key} className="border-t border-border"><td className="py-1">{r.title}</td>
-            {lines.map((l) => <td key={l.id} className="text-right py-1">{number(r.values[l.id], digits)}</td>)}{band && <td className="text-right py-1">{range(r.band)}</td>}</tr>).reverse()}</tbody>
+            {lines.map((l) => <td key={l.id} className="text-right py-1">{r.values[l.id] == null ? '–' : format ? format(r.values[l.id]) : number(r.values[l.id], digits)}</td>)}{band && <td className="text-right py-1">{range(r.band)}</td>}</tr>).reverse()}</tbody>
         </table></div>
       </details>}
     </>

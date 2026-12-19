@@ -7,7 +7,9 @@ import * as db from '../db/connection.js';
 import { addNote, newNote, notesBetween, noteUpdate, openNotes, updateNote } from '../notes.js';
 import { classify, setLabel } from '../classify.js';
 import { bodyMeasurements, weighIns } from '../body.js';
+import { confirmedTests, garminReference } from '../labTests.js';
 import { exerciseLoad, loadBalance, loadFocus, loadNights } from '../load.js';
+import { correctPower, meterOf } from '../power.js';
 import { changePlan, planChange } from '../planChanges.js';
 import { sportGroup } from '../sports.js';
 import { HIDDEN_KINDS, shorten, withoutPrivate } from './private.js';
@@ -20,10 +22,11 @@ export const INSTRUCTIONS = `AI Coach holds the training and health data of one 
 - When the user tells you how they feel or why training went differently (illness, injury, stress, sleep, travel, how a session felt), save it with add_note and tell them in one line what you saved. Save what they said, not your conclusions. If something is unfinished, set followUpOn. Check the notes first: add to an existing one with update_note rather than making a second about the same thing.
 - Take notes into account when you judge training: missed sessions during illness are not a lack of discipline, and after illness building up gently comes before catching up.
 - The history is still being copied, newest first. Before "activitiesFrom" data is missing, which is not the same as no training. Say so when it matters.
-- Planned versus done: "missed" means no activity was found for it. The user may have done it on another day without starting the workout on the watch, so look at the notes and ask before drawing conclusions. "extra" means training without a plan, "unknown" means not copied yet, "skipped" means the user chose not to do it, and "other" is something planned that is not training, such as a sauna.
+- Planned versus done: "missed" means no activity was found for it. The user may have done it on another day without starting the workout on the watch, so look at the notes and ask before drawing conclusions. "done" only means that it was done: donePercentOfPlannedTime says how much of the planned time, and may be far under or over 100; workBlocks says how many of the work blocks or intervals were good, too easy, too hard, short or missing, for workouts started on the watch. "extra" means training without a plan, "unknown" means not copied yet, "skipped" means the user chose not to do it, and "other" is something planned that is not training, such as a sauna.
 - When the user changes the plan (another day, skipping, something else instead, or done without the watch), record it with change_plan and a short note. It is kept only here: say that Garmin and TrainingPeaks still show the old plan. Replacing one thing by another is skip plus add. If the change is clear, do it and confirm in one line; if you cannot tell which entry is meant, ask.
 - Not everything recorded is training. "movement" is everyday activity, such as cycling with the children: it is good and it counts, but report it apart and never judge it as a training session. Each activity says whether it counts as training or movement and why. That is a proposal from heart rate, duration and load, unless the user decided. When the user says otherwise, use set_training_or_movement. When a recent one has "sure": false, you may ask.
 - For how hard to train, look at get_training_load (acute against chronic load, load focus) together with sleep score and heart rate variability against its normal range.
+- get_lab_tests has professional tests, such as a lactate test. Where they differ from Garmin's zones, they go first.
 - Days are the user's local days, weeks start on Monday. Units are in the field names.
 - Answer in the user's language. This is training data, not a diagnosis: for complaints or odd values, point to a doctor.`;
 
@@ -66,7 +69,7 @@ function totals(entries) {
 }
 const planEntry = (e) => tidy({
   day: e.day, status: e.status, sport: e.sport, name: e.name, plannedDay: e.plannedDay === e.day ? null : e.plannedDay,
-  plannedMinutes: minutes(e.plannedSeconds), plannedId: e.plannedId, note: e.note, changedByUser: e.changed || null, addedByUser: e.own || null,
+  plannedMinutes: minutes(e.plannedSeconds), donePercentOfPlannedTime: e.share == null ? null : Math.round(e.share * 100), plannedId: e.plannedId, workBlocks: e.work?.planned ? e.work : null, note: e.note, changedByUser: e.changed || null, addedByUser: e.own || null,
   activities: e.activities.length ? e.activities.map((a) => tidy({ id: a.id, name: a.name, type: a.type, minutes: minutes(a.seconds),
     distanceKm: a.km ? round(a.km, 2) : null, averageHeartRateBpm: a.heartRate, trainingLoad: round(a.load, 0), countsAs: a.countsAs })) : null,
 });
@@ -192,9 +195,10 @@ export const TOOLS = [
       if (!activity) throw explain('No activity with that id.');
       const { rows } = await db.query(`SELECT kind, payload FROM "RawRecords" WHERE source = 'garmin' AND key = $1 AND status = 'ok' AND kind = ANY($2)`,
         [id, parts.map((p) => PARTS[p])]);
-      const result = { activity: activityRow(activity) };
+      const meter = await meterOf('garmin', id), corrected = meter?.percent ? { percent: meter.percent, note: 'Power is corrected by this much: the power meter is off. The seconds per power zone are still those of Garmin.' } : null;
+      const result = { activity: activityRow(activity), ...(corrected && { powerCorrection: corrected }) };
       for (const part of parts) {
-        let payload = rows.find((r) => r.kind === PARTS[part])?.payload;
+        let payload = correctPower(rows.find((r) => r.kind === PARTS[part])?.payload, 1 + (meter?.percent ?? 0) / 100);
         if (payload && part === 'series') {
           payload = thin(withoutPrivate({ ...payload, metricDescriptors: (payload.metricDescriptors ?? []).filter((d) => SERIES.includes(d.key)) }), 200);
         } else if (payload && part === 'details') {
@@ -222,6 +226,12 @@ export const TOOLS = [
     description: 'Weigh-ins from the Withings scale, newest first: weight, fat, muscle, water and bone mass where measured, and blood pressure if there is any. Weight moves 1 to 2 kg from day to day with water and food, and the body composition is an estimate, so compare averages of a week or more. At most 400 rows.',
     input: { from: day.optional(), to: day.optional(), limit: z.number().int().min(1).max(400).default(100) },
     run: async ({ from = '0001-01-01', to = '9999-12-31', limit }) => ({ measurements: (await bodyMeasurements(from, to, limit)).map(tidy) }),
+  },
+  {
+    name: 'get_lab_tests', title: 'Professional tests',
+    description: 'Tests by a professional, such as a lactate test, checked by the user: thresholds, zones, maximum heart rate, VO2max and the steps of the test, latest first, next to the thresholds and zones Garmin works with now. The tests are the better reference, unless they are old.',
+    input: {},
+    run: async () => ({ tests: await confirmedTests(), garminNow: await garminReference() }),
   },
   {
     name: 'get_training_load', title: 'Training load and load focus',

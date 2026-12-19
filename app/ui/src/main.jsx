@@ -6,6 +6,8 @@ import CrawlersPage from './CrawlersPage.jsx';
 import DashboardPage from './DashboardPage.jsx';
 import { AuthPage, SignIn } from './Auth.jsx';
 import { ActivitiesPage, DailyPage } from './DataPages.jsx';
+import { CoachDialog } from './Coach.jsx';
+import MeasurementsPage from './MeasurementsPage.jsx';
 import NotesPage from './NotesPage.jsx';
 import { SettingsMenu } from './SettingsMenu.jsx';
 import { Notice } from './ui.jsx';
@@ -17,6 +19,7 @@ const PAGES = {
   activities: ['Activities', ActivitiesPage],
   notes: ['Notes', NotesPage],
   daily: ['Daily values', DailyPage],
+  measurements: ['Measurements', MeasurementsPage],
   crawlers: ['Crawlers', CrawlersPage],
   assistants: ['AI assistants', AssistantsPage, 'optional'],
   authentication: ['Authentication', AuthPage, 'optional'],
@@ -35,6 +38,12 @@ function App() {
   const [auth, setAuth] = useState(null);
   const [visible, setVisible] = useState([]);
   const [error, setError] = useState(null);
+  const [coach, setCoach] = useState(false);
+  useEffect(() => {
+    const show = () => setCoach(true);
+    window.addEventListener('coach-settings', show);
+    return () => window.removeEventListener('coach-settings', show);
+  }, []);
   useEffect(() => {
     const load = () => api('auth/me').then(setAuth, (e) => setError(e.message));
     load();
@@ -80,11 +89,12 @@ function App() {
             ))}
           </nav>
           <SettingsMenu name={auth?.user?.name} dark={dark} onTheme={switchTheme} tabs={signedIn ? OPTIONAL : []} visible={visible}
-            onToggle={toggleTab} onSignOut={auth?.user && signOut} />
+            onToggle={toggleTab} onCoach={signedIn && (() => setCoach(true))} onSignOut={auth?.user && signOut} />
         </div>
       </header>
       <main className="max-w-7xl mx-auto p-4 sm:p-6">
         {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
+        {signedIn && coach && <CoachDialog onClose={() => setCoach(false)} />}
         {signedIn ? <Page auth={auth} path={path} /> : auth && <SignIn />}
       </main>
     </>

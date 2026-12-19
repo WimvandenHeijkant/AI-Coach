@@ -3,6 +3,7 @@
 // workout attached to each activity. No database here, so it can be tested.
 
 import { classify } from './classify.js';
+import { execution } from './execution.js';
 import { sportGroup } from './sports.js';
 
 // The planned time of a workout from its steps, or null when a step has no set time.
@@ -45,7 +46,7 @@ export function matchPlan({ calendar: onGarmin, remembered: seen, items = [], ch
   const entries = [], used = new Set();
   const known = new Map([...remembered, ...calendar].map((p) => [String(p.workoutId), p]));
   const onCalendar = new Set(calendar.map((p) => String(p.id)));
-  const strip = ({ workout: _w, workoutId: _i, label: _l, labelBy: _b, aboveZone1Seconds: _z, ...a }) => ({ ...a, sport: sportGroup(a.type) });
+  const strip = ({ workout: _w, laps: _laps, workoutId: _i, label: _l, labelBy: _b, aboveZone1Seconds: _z, ...a }) => ({ ...a, sport: sportGroup(a.type) });
 
   // 1. Activities recorded from a workout. Two recordings of one workout on one day belong together.
   const linked = new Map();
@@ -58,7 +59,7 @@ export function matchPlan({ calendar: onGarmin, remembered: seen, items = [], ch
     linked.set(key, {
       status: 'done', day: a.day, plannedDay: plan?.plannedDay ?? null, ...about(plan),
       name: plan?.name ?? a.workout?.name ?? a.name, sport: sportGroup(plan?.sport ?? a.type),
-      plannedSeconds: plan?.seconds ?? plannedSeconds(a.workout?.steps), activities: [strip(a)],
+      plannedSeconds: plan?.seconds ?? plannedSeconds(a.workout?.steps), activities: [strip(a)], work: execution(a.workout?.steps, a.laps)?.work ?? null,
     });
   }
   entries.push(...linked.values());
@@ -90,6 +91,11 @@ export function matchPlan({ calendar: onGarmin, remembered: seen, items = [], ch
       entries.push({ status: isTraining(a) ? 'extra' : 'movement', day: a.day, plannedDay: null, name: a.name, sport: sportGroup(a.type),
         plannedSeconds: null, activities: [strip(a)] });
     }
+  }
+  // How much of the planned time was done: 0.5 is half, above 1 is more than asked.
+  for (const e of entries) {
+    const seconds = e.activities.reduce((n, a) => n + (a.seconds ?? 0), 0);
+    e.share = e.status === 'done' && e.plannedSeconds > 0 && seconds > 0 ? seconds / e.plannedSeconds : null;
   }
   const time = (e) => e.activities[0]?.startTime ?? `${e.day} 99`;
   return entries.sort((a, b) => a.day.localeCompare(b.day) || time(a).localeCompare(time(b)));

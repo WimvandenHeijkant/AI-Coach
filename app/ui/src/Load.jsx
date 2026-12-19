@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useApi } from './api.js';
 import { ColumnChart, LineChart } from './charts.jsx';
-import { RecordsDialog } from './DataPages.jsx';
+import { openActivity } from './DataPages.jsx';
 import { dayMonth, monthName, shortWeekday } from './dates.js';
 import { duration, number, words } from './format.js';
 import { Icon, sportColor, sportIcon } from './icons.jsx';
@@ -78,7 +78,7 @@ const BENEFITS = { aerobic_base: 'Base', vo2max: 'VO₂ max' };
 const KINDS = [...Object.entries(EFFORTS).map(([id, { label, color }]) => ({ id, label, color })).reverse(), { id: 'unknown', label: 'Unknown', color: 'var(--chart-neutral)' }];
 
 function Exercise({ from, to, exercise, syncedFrom, open }) {
-  const [shown, setShown] = useState(10), [record, setRecord] = useState(null);
+  const [shown, setShown] = useState(10);
   const per = grainOf(from, to), list = perBucket(buckets(from, to, per), exercise, []);
   const load = (rows, test) => rows.filter(test).reduce((n, e) => n + e.load, 0);
   const latest = exercise.toReversed();
@@ -92,7 +92,7 @@ function Exercise({ from, to, exercise, syncedFrom, open }) {
       </Section>
       <Card className="divide-y divide-border overflow-hidden">
         {latest.slice(0, shown).map((e) => (
-          <button key={`${e.source} ${e.id}`} type="button" onClick={() => setRecord(e)} className="w-full flex items-center gap-4 px-4 py-3 text-left hover:bg-surface-raised">
+          <button key={`${e.source} ${e.id}`} type="button" onClick={() => openActivity(e)} className="w-full flex items-center gap-4 px-4 py-3 text-left hover:bg-surface-raised">
             <Icon name={sportIcon(e.sport)} color={sportColor(e.sport)} className="w-6 h-6" />
             <span className="min-w-0 flex-1"><span className="block font-medium">{shortWeekday(e.day)} {dayMonth(e.day)} <span className="font-normal text-text-muted">{e.name}</span></span>
               <span className="block text-sm text-text-muted">{[e.km > 0 ? `${number(e.km, 1)} km` : duration(e.seconds), `Load ${number(e.load)}`, e.benefit && `Benefit: ${BENEFITS[e.benefit] ?? words(e.benefit)}`, e.as === 'movement' && 'Movement'].filter(Boolean).join(' · ')}</span></span>
@@ -102,7 +102,6 @@ function Exercise({ from, to, exercise, syncedFrom, open }) {
         {!latest.length && <p className="p-4"><None>No activities in this period.</None></p>}
       </Card>
       {latest.length > shown && <div className="text-center"><Button onClick={() => setShown(shown + 30)}>Show more</Button></div>}
-      {record && <RecordsDialog title={record.name ?? 'Activity'} source={record.source} id={record.id} onClose={() => setRecord(null)} />}
     </>
   );
 }

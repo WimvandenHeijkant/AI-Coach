@@ -3,16 +3,18 @@
 import { useEffect } from 'react';
 import { useApi } from './api.js';
 import { addDays, dayMonth, daysBetween, shortWeekday } from './dates.js';
+import { CoachCard } from './Coach.jsx';
+import { activityLink } from './DataPages.jsx';
 import { duration, number, words } from './format.js';
 import { Icon, sportColor, sportIcon } from './icons.jsx';
 import { BalanceChart, Load } from './Load.jsx';
 import { Battery, Intensity, Steps } from './Metrics.jsx';
 import { localToday } from './period.js';
-import { Planning, STATUS, totals, within } from './Planning.jsx';
+import { legendOf, Planning, PlanLegend, PlanMark, totals, within } from './Planning.jsx';
 import { Hrv, HrvChart, RestingHeartRate, Sleep } from './Recovery.jsx';
 import { Running } from './Running.jsx';
 import { Card, Notice } from './ui.jsx';
-import { Dot, FocusBars, HRV, hrvKind, HrvMark, Hypnogram, OptimalRange, Ring, statusName, StatusStrip, stretches } from './visuals.jsx';
+import { Dot, FocusBars, HRV, hrvKind, HrvMark, Hypnogram, OptimalRange, Ring, statusName, StatusStrip, stretches, workText } from './visuals.jsx';
 import { Weight } from './Weight.jsx';
 
 const DETAILS = {
@@ -57,6 +59,7 @@ function Overview() {
     <div className="space-y-8">
       <h1 className="sr-only">Dashboard</h1>
       {error && <Notice tone="danger">{error}</Notice>}
+      <CoachCard />
       {home.data && <Next {...home.data} />}
       <Group title="In focus">
         <div className="grid lg:grid-cols-2 gap-4">
@@ -106,14 +109,14 @@ const Badge = ({ children }) => <span className="px-2.5 py-1 rounded bg-surface-
 
 // What was done today, and the next day with something planned.
 function Next({ today, done, next }) {
-  const items = [...done.filter((e) => e.status !== 'movement').map((e) => ({ e, badge: 'Done', day: today, text: sum(e.activities) })),
+  const items = [...done.filter((e) => e.status !== 'movement').map((e) => ({ e, badge: 'Done', day: today, href: activityLink(e.activities[0]), text: sum(e.activities) })),
     ...next.map((e) => ({ e, badge: e.own ? 'Your plan' : 'Workout', day: e.day, text: [e.plannedSeconds && duration(e.plannedSeconds), e.note].filter(Boolean).join(' · ') || 'Planned' }))];
   if (!items.length) return null;
   return (
     <Group title="Today and next">
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {items.map(({ e, badge, day, text }, i) => (
-          <a key={i} href={to('plan', day)} className="group">
+        {items.map(({ e, badge, day, text, href }, i) => (
+          <a key={i} href={href ?? to('plan', day)} className="group">
             <Card className="p-4 h-full group-hover:ring-1 ring-primary">
               <p className="flex gap-2 mb-3"><Badge>{badge}</Badge><Badge>{when(day, today)}</Badge></p>
               <p className="flex items-center gap-4"><span className="w-12 h-12 rounded-full bg-surface-raised grid place-items-center shrink-0"><Icon name={sportIcon(e.sport)} color={sportColor(e.sport)} className="w-7 h-7" /></span>
@@ -156,13 +159,13 @@ const LISTED = ['done', 'missed', 'planned', 'extra', 'skipped', 'other', 'unkno
 function PlanDays({ today }) {
   const first = addDays(today, -9);
   const { data, error } = useApi(`data/planning?from=${first}&to=${today}`, 60000);
-  const entries = (data?.entries ?? []).filter((e) => LISTED.includes(e.status)), all = totals(entries), due = all.completed + all.missed;
+  const entries = (data?.entries ?? []).filter((e) => LISTED.includes(e.status)), all = totals(entries), due = all.completed + all.missed, partly = entries.filter((e) => e.share && e.share < 0.8).length;
   return (
     <Card className="p-4 sm:p-5 min-h-80 min-w-0">
       <Title href={to('plan')} icon="plan" color="var(--chart-1)">Plan vs actual, last 10 days</Title>
       {error && <Notice tone="danger" className="mt-2">{error}</Notice>}
       {data && <>
-        <p className="mt-3 mb-2"><span className="text-2xl font-semibold mr-2">{due ? `${all.completed} of ${due}` : 'No plan'}</span> <span className="text-sm text-text-muted">{[due > 0 && 'planned sessions done', all.extras > 0 && `${all.extras} extra`].filter(Boolean).join(' · ')}</span></p>
+        <p className="mt-3 mb-2"><span className="text-2xl font-semibold mr-2">{due ? `${all.completed} of ${due}` : 'No plan'}</span> <span className="text-sm text-text-muted">{[due > 0 && 'planned sessions done', partly > 0 && `${partly} partly`, all.extras > 0 && `${all.extras} extra`].filter(Boolean).join(' · ')}</span></p>
         <div className="divide-y divide-border text-sm">
           {Array.from({ length: 10 }, (_, i) => addDays(today, -i)).map((day) => {
             const list = within(entries, day, day), moved = data.entries.some((e) => e.day === day && e.status === 'movement');
@@ -177,20 +180,20 @@ function PlanDays({ today }) {
             );
           })}
         </div>
-        <p className="mt-3 text-xs text-text-muted flex flex-wrap gap-x-4">{LISTED.filter((s) => entries.some((e) => e.status === s)).map((s) => <span key={s}><span className={`font-bold ${STATUS[s][2]}`}>{STATUS[s][0]}</span> {STATUS[s][1]}</span>)}</p>
+        <PlanLegend {...legendOf(entries, LISTED)} />
       </>}
     </Card>
   );
 }
 function PlanLine({ entry: e }) {
-  const [icon, label, tone] = STATUS[e.status], planned = e.status !== 'extra';
+  const planned = e.status !== 'extra', activity = e.activities[0];
   const done = e.activities.length > 0 ? sum(e.activities, e.plannedSeconds) : e.status === 'done' ? 'done' : null;
   return (
     <div className="flex gap-2 min-w-0">
-      <span role="img" aria-label={label} title={label} className={`w-3 shrink-0 font-bold ${tone}`}>{icon}</span>
+      <PlanMark entry={e} className="w-3.5 shrink-0 text-center" />
       <span className="min-w-0 flex-1 sm:flex sm:gap-3">
-        <span className={`block truncate sm:flex-1 ${e.status === 'missed' || e.status === 'skipped' ? 'text-text-muted' : ''}`}>{e.name}</span>
-        <span className="block sm:text-right text-text-muted tabular-nums sm:whitespace-nowrap">{done ? <span className="text-text">{done}</span> : planned && e.plannedSeconds ? `${duration(e.plannedSeconds)} planned` : null}</span>
+        <span className={`block truncate sm:flex-1 ${e.status === 'missed' || e.status === 'skipped' ? 'text-text-muted' : ''}`}>{activity ? <a href={activityLink(activity)} className="hover:underline">{e.name}</a> : e.name}{e.work?.planned > 0 && <span className="block whitespace-normal text-xs text-text-muted">{workText(e.work)}</span>}</span>
+        <span className="block sm:text-right text-text-muted tabular-nums sm:whitespace-nowrap">{done ? <span className="text-text">{done}{e.share ? <b className="font-semibold"> · {number(e.share * 100)}%</b> : null}</span> : planned && e.plannedSeconds ? `${duration(e.plannedSeconds)} planned` : null}</span>
       </span>
     </div>
   );

@@ -6,10 +6,12 @@ import * as db from './db/connection.js';
 import { crawlerAuth } from './middleware/crawlerAuth.js';
 import { sameOrigin } from './middleware/sameOrigin.js';
 import { oauthCallback } from './crawlers/oauth.js';
+import { coachRouter } from './routes/coach.js';
 import { crawlersRouter } from './routes/crawlers.js';
 import { readMcpConfig } from './mcp/auth.js';
 import { assistantsRouter, mcpRouter } from './mcp/router.js';
 import { dataRouter } from './routes/data.js';
+import { measurementsRouter } from './routes/measurements.js';
 import { notesRouter } from './routes/notes.js';
 import { preferencesRouter } from './routes/preferences.js';
 import { ingestRouter } from './routes/ingest.js';
@@ -38,6 +40,8 @@ export function createApp() {
   app.use('/api/crawlers', sameOrigin, auth.requireUser, crawlersRouter(authConfig.baseUrl));
   app.use('/api/data', sameOrigin, auth.requireUser, dataRouter());
   app.use('/api/notes', sameOrigin, auth.requireUser, notesRouter());
+  app.use('/api/coach', sameOrigin, auth.requireUser, coachRouter());
+  app.use('/api/measurements', sameOrigin, auth.requireUser, measurementsRouter());
   app.use('/api/preferences', sameOrigin, auth.requireUser, preferencesRouter());
   app.use('/api/assistants', sameOrigin, auth.requireUser, assistantsRouter(mcp));
   // For AI assistants: needs a token from the identity provider.

@@ -12,6 +12,7 @@ COPY api/package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY api/src ./src
 COPY --from=ui /ui/dist ./public
+RUN install -d -o node -g node -m 700 /data/secrets
 USER node
 EXPOSE 3001
 HEALTHCHECK --interval=5s --timeout=3s --retries=30 \

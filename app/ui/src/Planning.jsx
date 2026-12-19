@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { api, useApi } from './api.js';
 import { ColumnChart } from './charts.jsx';
-import { RecordsDialog } from './DataPages.jsx';
+import { openActivity } from './DataPages.jsx';
 import { addDays, dayMonth, days, monday, period, shift, shortWeekday, weekNumber } from './dates.js';
 import { duration, number, words } from './format.js';
 import { CountsAs } from './CountsAs.jsx';
 import { localToday } from './period.js';
 import { Section, Tile } from './tiles.jsx';
 import { Button, Card, Notice } from './ui.jsx';
+import { DoneMark, shareText, workText } from './visuals.jsx';
 
 const PLANNED = { id: 'planned', label: 'Planned', color: 'var(--chart-neutral)' };
 const DONE = { id: 'done', label: 'Done from plan', color: 'var(--chart-1)' };
@@ -18,6 +19,20 @@ export const STATUS = {
   extra: ['+', 'Extra training', 'text-success'], movement: ['•', 'Movement', 'text-text-muted'], unknown: ['?', 'Not synced yet', 'text-text-muted'],
   skipped: ['–', 'Skipped', 'text-text-muted'], other: ['◇', 'Not training', 'text-text-muted'],
 };
+
+// The mark of one entry: what became of it, and for a done session how much of it.
+export function PlanMark({ entry: e, className = '' }) {
+  const [icon, label, tone] = STATUS[e.status], text = `${label}${e.share ? `, ${shareText(e.share)}` : ''}`;
+  return <span role="img" aria-label={text} title={`${text}: ${e.name}`} className={`font-bold ${tone} ${className}`}>{e.share ? <DoneMark share={e.share} /> : icon}</span>;
+}
+export const PlanLegend = ({ statuses, shares }) => (
+  <p className="mt-3 text-xs text-text-muted flex flex-wrap gap-x-4 gap-y-1">
+    {shares && [[0.5, 'Partly done'], [1, 'Done'], [1.2, 'More than planned']].map(([share, label]) => <span key={label}><DoneMark share={share} /> {label}</span>)}
+    {statuses.map((s) => <span key={s}><span className={`font-bold ${STATUS[s][2]}`}>{STATUS[s][0]}</span> {STATUS[s][1]}{s === 'done' && shares ? ', no planned time' : ''}</span>)}
+  </p>
+);
+// The statuses for a legend: a tick only where a done session has no planned time.
+export const legendOf = (entries, order) => ({ shares: entries.some((e) => e.share), statuses: order.filter((s) => entries.some((e) => e.status === s && !e.share)) });
 
 const sum = (list, value) => list.reduce((n, x) => n + (value(x) ?? 0), 0);
 const doneSeconds = (entry) => sum(entry.activities, (a) => a.seconds);
@@ -65,8 +80,7 @@ function PlanWeeks({ today, onOpen }) {
                   {days(week, addDays(week, 6)).map((d) => (
                     <td key={d} className={`text-center ${d === today ? 'bg-primary/10 rounded' : ''}`}>
                       {within(list, d, d).map((e, i) => {
-                        const [icon, label, tone] = STATUS[e.status];
-                        return <span key={i} role="img" aria-label={`${label}: ${e.name}`} title={`${label}: ${e.name}`} className={`font-bold ${tone}`}>{icon}</span>;
+                        return <PlanMark key={i} entry={e} />;
                       })}
                     </td>
                   ))}
@@ -83,7 +97,7 @@ function PlanWeeks({ today, onOpen }) {
             })}
           </tbody>
         </table>
-        <p className="mt-2 text-xs text-text-muted flex flex-wrap gap-x-4">{SHOWN.filter((s) => s !== 'unknown' && s !== 'skipped' || entries.some((e) => e.status === s)).map((s) => <span key={s}><span className={`font-bold ${STATUS[s][2]}`}>{STATUS[s][0]}</span> {STATUS[s][1]}</span>)}</p>
+        <PlanLegend {...legendOf(entries, SHOWN)} />
       </>}
     </Card>
   );
@@ -94,7 +108,6 @@ function PlanWeeks({ today, onOpen }) {
 export function Planning({ start }) {
   const local = localToday();
   const [{ view, day }, setPeriod] = useState({ view: 'week', day: start ?? local });
-  const [open, setOpen] = useState(null);
   const p = period(view, day);
   // The month view shows whole weeks.
   const from = view === 'month' ? monday(p.from) : p.from, to = view === 'month' ? addDays(monday(p.to), 6) : p.to;
@@ -136,7 +149,7 @@ export function Planning({ start }) {
             <Tile label="All training" value={duration(t.done + t.extra)}>Load {number(t.load)}</Tile>
             <Tile label="Movement" value={duration(t.movement)}>{t.movements} recorded, load {number(t.movementLoad)}</Tile>
           </div>
-          {view === 'week' && <Week from={p.from} entries={entries} today={data.today} onOpen={setOpen} onChanged={reload} />}
+          {view === 'week' && <Week from={p.from} entries={entries} today={data.today} onOpen={openActivity} onChanged={reload} />}
           {view === 'month' && <Month {...{ from, to }} month={p.from.slice(0, 7)} entries={data.entries} today={data.today} onOpen={(d) => go({ view: 'week', day: d })} />}
           <div className="grid lg:grid-cols-2 gap-4">
             <Section title={`Hours per ${{ week: 'day', month: 'week', year: 'month' }[view]}`} hint={view === 'week' ? 'On the day you did it.' : `Select a ${view === 'year' ? 'month' : 'week'} to open it.`}>
@@ -154,7 +167,6 @@ export function Planning({ start }) {
           <Sports entries={entries} />
         </div>
       )}
-      {open && <RecordsDialog title={open.name ?? 'Activity'} source={open.source} id={open.id} onClose={() => setOpen(null)} />}
     </section>
   );
 }
@@ -194,8 +206,9 @@ function Entry({ entry: e, onOpen, onChanged }) {
       {e.activities.map((a) => (
         <div key={a.id}>
         <button type="button" onClick={() => onOpen(a)} className="block w-full text-left p-2 hover:bg-surface-raised">
-          <Mark status={e.status} /><span className="text-text-muted"> · {words(a.type)}</span>
+          <PlanMark entry={e} /><span className="text-text-muted"> {e.share ? `${number(e.share * 100)}%` : STATUS[e.status][1]} · {words(a.type)}</span>
           <span className="block break-words">{a.name}</span>
+          {e.work?.planned > 0 && <span className="block">{workText(e.work)}</span>}
           <span className="block tabular-nums">{[a.km > 0 && `${number(a.km, 1)} km`, duration(a.seconds), a.heartRate && `${number(a.heartRate)} bpm`].filter(Boolean).join(' · ')}</span>
         </button>
         <div className="px-2 pb-2"><CountsAs activity={a} onChanged={onChanged} /></div>
@@ -238,12 +251,11 @@ function Month({ from, to, month, entries, today, onOpen }) {
                   <td key={d} className={`p-2 ${d.startsWith(month) ? '' : 'opacity-50'}`}>
                     <div className={d === today ? 'font-bold' : 'text-text-muted'}>{Number(d.slice(8))}{d === today && ' · today'}</div>
                     {within(entries, d, d).map((e, i) => {
-                      const [icon, label, tone] = STATUS[e.status];
                       return (
-                        <div key={i} title={`${label}: ${e.name}`} className="flex gap-1 mt-1">
-                          <span className={`font-bold ${tone}`} role="img" aria-label={label}>{icon}</span>
+                        <div key={i} className="flex gap-1 mt-1">
+                          <PlanMark entry={e} />
                           <span className="min-w-0"><span className="block truncate">{e.status === 'extra' || e.status === 'movement' ? words(e.sport) : e.name}</span>
-                            <span className="text-text-muted tabular-nums">{duration(e.activities.length ? doneSeconds(e) : e.plannedSeconds)}</span></span>
+                            <span className="text-text-muted tabular-nums">{duration(e.activities.length ? doneSeconds(e) : e.plannedSeconds)}{e.share ? ` · ${number(e.share * 100)}%` : ''}</span></span>
                         </div>
                       );
                     })}
@@ -261,7 +273,7 @@ function Month({ from, to, month, entries, today, onOpen }) {
           })}
         </tbody>
       </table>
-      <p className="p-2 text-xs text-text-muted flex flex-wrap gap-x-4">{Object.values(STATUS).map(([icon, label]) => <span key={label}>{icon} {label}</span>)}</p>
+      <div className="px-2 pb-2"><PlanLegend {...legendOf(entries, Object.keys(STATUS))} /></div>
     </Card>
   );
 }
