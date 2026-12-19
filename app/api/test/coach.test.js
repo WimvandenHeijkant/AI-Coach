@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { plannedSteps, recordedSteps, timeline } from '../src/activity.js';
 import { whatIsDue } from '../src/coach.js';
+import { cleanText } from '../src/guide.js';
 import { testFor, testResult } from '../src/labTests.js';
 import { compareMeters, correctPower, wattsPerBeat, zoneSeconds } from '../src/power.js';
 import { readForecast } from '../src/weather.js';
@@ -14,6 +15,10 @@ test('the morning message waits for both HRV and sleep score, but not for ever',
   assert.deepEqual(whatIsDue({ ...none, time: '07:00', night: { sleepScore: 80, hrv: 34 } }), [{ kind: 'morning', about: null }]);
   assert.deepEqual(whatIsDue({ ...none, time: '11:00', night: null }), [{ kind: 'morning', about: null }]);
   assert.deepEqual(whatIsDue({ ...none, time: '12:00', night: null, written: [{ kind: 'morning', about: null }] }), []);
+});
+test('a guide is plain text with the same line ends', () => {
+  assert.equal(cleanText('\uFEFF# Doel\r\n\r\nFit\n'), '# Doel\n\nFit');
+  assert.throws(() => cleanText('PK\0\0'), /plain text/);
 });
 test('only the latest activity gets a message, and only once', () => {
   const at = { time: '07:00', night: null, trained: [{ id: 'a' }, { id: 'b' }] };

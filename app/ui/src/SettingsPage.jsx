@@ -45,7 +45,7 @@ function Key({ data, busy, send }) {
           <div className="flex gap-2"><Button type="submit" variant="primary" disabled={busy}>{busy ? 'Checking…' : 'Save key'}</Button>{editing && <Button onClick={() => setEditing(false)}>Cancel</Button>}</div>
         </form>
       )}
-      <p className="text-xs text-text-muted mt-4">Each time the coach writes, your training, sleep, HRV, weight, notes and plan go to Anthropic. Routes, places and personal details are left out, except for what you write yourself or what is in the name of an activity. A test you upload goes there as a whole.</p>
+      <p className="text-xs text-text-muted mt-4">Each time the coach writes, your training, sleep, HRV, weight, notes, plan and your goal and philosophy go to Anthropic. Routes, places and personal details are left out, except for what you write yourself or what is in the name of an activity. A test you upload goes there as a whole.</p>
     </Section>
   );
 }
@@ -55,6 +55,7 @@ const Coach = ({ settings, busy, set }) => (
     <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={settings.automatic} disabled={busy} onChange={(e) => set({ automatic: e.target.checked })} />
       <span>Write by itself<span className="block text-xs text-text-muted">In the morning once HRV and sleep score are in, and after a training. Otherwise only when you ask.</span></span></label>
     <Field label="Language"><select className={inputStyle} value={settings.language} disabled={busy} onChange={(e) => set({ language: e.target.value })}><option value="nl">Nederlands</option><option value="en">English</option></select></Field>
+    <p className="text-sm"><a className={link} href="#guide">Goal and philosophy</a><span className="block text-xs text-text-muted">What you train for and how you want to train. The coach reads it with every message.</span></p>
     <Place place={settings.place} disabled={busy} onChange={(place) => set({ place })} />
   </Section>
 );

@@ -8,6 +8,7 @@ import { addNote, newNote, notesBetween, noteUpdate, openNotes, updateNote } fro
 import { classify, setLabel } from '../classify.js';
 import { bodyMeasurements, weighIns } from '../body.js';
 import { confirmedTests, garminReference } from '../labTests.js';
+import { currentGuide, guideChange, saveGuide } from '../guide.js';
 import { exerciseLoad, loadBalance, loadFocus, loadNights } from '../load.js';
 import { correctPower, meterOf } from '../power.js';
 import { changePlan, planChange } from '../planChanges.js';
@@ -27,6 +28,8 @@ export const INSTRUCTIONS = `AI Coach holds the training and health data of one 
 - Not everything recorded is training. "movement" is everyday activity, such as cycling with the children: it is good and it counts, but report it apart and never judge it as a training session. Each activity says whether it counts as training or movement and why. That is a proposal from heart rate, duration and load, unless the user decided. When the user says otherwise, use set_training_or_movement. When a recent one has "sure": false, you may ask.
 - For how hard to train, look at get_training_load (acute against chronic load, load focus) together with sleep score and heart rate variability against its normal range.
 - get_lab_tests has professional tests, such as a lactate test. Where they differ from Garmin's zones, they go first.
+- The training guide is the user's own goal and training philosophy. If get_overview says there is one, read it with get_training_guide before you judge training or give advice, and advise in its spirit.
+- When the user wants to make or change the guide, do it as a conversation: read the current guide, the overview, recent training and the tests first, ask a few questions at a time, and say so when something does not fit the data. A guide of somebody else is an example for structure and ideas; its goals, zones, hours and numbers are not the user's. Show the complete text, and save it with save_training_guide only after the user agrees.
 - Days are the user's local days, weeks start on Monday. Units are in the field names.
 - Answer in the user's language. This is training data, not a diagnosis: for complaints or odd values, point to a doctor.`;
 
@@ -102,14 +105,14 @@ export const TOOLS = [
     input: {},
     async run() {
       const now = today(), weekAgo = addDays(now, -6), before = addDays(now, -34);
-      const [plan, daily, coverage, sync, latest, notes, open, balance, weights] = await Promise.all([
+      const [plan, daily, coverage, sync, latest, notes, open, balance, weights, guide] = await Promise.all([
         loadPlan(before, addDays(now, 21)),
         db.query(`${DAILY} WHERE day >= $1 ORDER BY "DailyValues".day`, [before]),
         db.queryOne(`SELECT (SELECT count(*)::int FROM "Activities") AS activities, (SELECT min(day)::text FROM "Activities") AS "activitiesFrom",
                             (SELECT min(day)::text FROM "DailyValues") AS "dailyValuesFrom"`),
         db.queryOne('SELECT status, "startedAt", "finishedAt" FROM "SyncRuns" ORDER BY id DESC LIMIT 1'),
         db.queryOne(`SELECT max("fetchedAt") AS at FROM "RawRecords" WHERE status = 'ok'`),
-        notesBetween(before, addDays(now, 21), 30), openNotes(), loadBalance(weekAgo, now), weighIns(addDays(now, -90), now),
+        notesBetween(before, addDays(now, 21), 30), openNotes(), loadBalance(weekAgo, now), weighIns(addDays(now, -90), now), currentGuide(),
       ]);
       const average = (rows) => Object.fromEntries(['sleepHours', 'sleepScore', 'hrvMs', 'restingHeartRateBpm', 'averageStress'].map((k) => {
         const values = rows.map((r) => r[k]).filter((v) => v != null);
@@ -119,6 +122,7 @@ export const TOOLS = [
       const recent = daily.rows.filter((r) => r.day >= weekAgo), earlier = daily.rows.filter((r) => r.day < weekAgo);
       return {
         today: now, followUpsDue: open.filter((n) => n.followUpOn <= now).map(noteEntry), recentNotes: notes.map(noteEntry),
+        trainingGuide: guide.text ? { savedAt: guide.savedAt, note: 'Goal and training philosophy of the user. Read it with get_training_guide.' } : null,
         coverage: { ...coverage, note: 'Days before these dates may still be copied.' },
         lastSync: { status: sync?.status ?? 'never', startedAt: sync?.startedAt ?? null, latestDataAt: latest?.at ?? null },
         last7Days: { training: totals(between(weekAgo, now).filter((e) => e.status !== 'planned')), averages: { days: recent.length, ...average(recent) } },
@@ -278,6 +282,21 @@ export const TOOLS = [
       const { plannedId, day: on } = await changePlan(args, by, today());
       const { entries } = await loadPlan(on, on);
       return { changed: args.action, plannedId, thatDay: { day: on, entries: entries.map(planEntry) }, note: 'Garmin and TrainingPeaks are not changed.' };
+    },
+  },
+  {
+    name: 'get_training_guide', title: 'Goal and philosophy',
+    description: 'The training guide: the goal and training philosophy of the user, as one Markdown text. Read it before judging training or giving advice, and before changing it. Gives the version that save_training_guide needs.',
+    input: {},
+    run: async () => { const { text, ...guide } = await currentGuide(); return { ...guide, text: text || null }; },
+  },
+  {
+    name: 'save_training_guide', title: 'Save goal and philosophy', writes: true,
+    description: 'Saves the complete training guide in Markdown, in place of the current one. Only after the user has seen the whole text and agreed. The app keeps earlier versions. Good parts: goal, why, principles, week and available time, intensity, recovery and when to take it easier, strength and other, what the user wants from the coach.',
+    input: { ...guideChange, text: guideChange.text.min(1) }, logged: ({ text, replaces }) => ({ characters: text.length, replaces }),
+    async run(args, { by }) {
+      const { version, savedAt } = await saveGuide(args, by);
+      return { saved: true, version, savedAt };
     },
   },
   {

@@ -78,7 +78,7 @@ both settings below are in `.env`, and it needs sign-in. The **AI assistants** p
 | `MCP_OIDC_ISSUER` | The issuer of a second client at your provider, for Authentik `https://<address>/application/o/<slug>/` |
 | `MCP_OIDC_CLIENT_ID` | The ID of that client. Not the same one as the GUI uses |
 
-Assistants can read the data, save notes (how you feel, why training went differently, when to ask again) and record changes to the plan. They
+Assistants can read the data, save notes (how you feel, why training went differently, when to ask again), record changes to the plan and save your goal and philosophy. They
 cannot change measured data or delete anything. Notes are in the `"Notes"` table. GPS coordinates, personal details and device numbers are left out (`app/api/src/mcp/private.js`); the rest of what
 an assistant reads goes to its supplier. `OIDC_REQUIRED_GROUP` applies here too.
 
@@ -89,9 +89,15 @@ load, the plan, your notes, professional tests and, if you allow your location o
 with an API key from the [Claude Console](https://platform.claude.com/settings/keys).
 
 - The key is kept in the `web_secrets` volume, in a file only the `web` container reads. It is not in the database, the log or a backup of `data/`.
-- Training, sleep, weight, notes and plan go to Anthropic with every message. Routes, places and personal details are left out, by the same
+- Training, sleep, weight, notes, plan and your goal and philosophy go to Anthropic with every message. Routes, places and personal details are left out, by the same
   rules as for AI assistants. The weather comes from Open-Meteo, which gets the place rounded to about 10 km.
 - At most 20 messages a day. If Claude declines a question by mistake, Anthropic lets another model answer it.
+
+## Goal and philosophy
+
+One Markdown text with what you train for and how you want to train, under **Goal and philosophy** in the menu at the top right. Import a `.md`
+file, write it there, or make it in a conversation: the page has a request to paste in ChatGPT or Claude, which can read and save the text. The coach gets it
+with every message. Each save is a new version in `"TrainingGuides"`; earlier ones can be opened again. At most 50,000 characters.
 
 ## Measurements
 

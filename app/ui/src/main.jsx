@@ -6,6 +6,7 @@ import CrawlersPage from './CrawlersPage.jsx';
 import DashboardPage from './DashboardPage.jsx';
 import { AuthPage, SignIn } from './Auth.jsx';
 import { ActivitiesPage, DailyPage } from './DataPages.jsx';
+import GuidePage from './GuidePage.jsx';
 import MeasurementsPage from './MeasurementsPage.jsx';
 import NotesPage from './NotesPage.jsx';
 import SettingsPage from './SettingsPage.jsx';
@@ -21,7 +22,8 @@ const PAGES = {
   daily: ['Daily values', DailyPage],
   measurements: ['Measurements', MeasurementsPage],
   crawlers: ['Crawlers', CrawlersPage],
-  settings: ['Settings', SettingsPage, 'menu'],   // from the menu at the top right
+  guide: ['Goal and philosophy', GuidePage, 'menu'],
+  settings: ['Settings', SettingsPage, 'menu'],   // these two from the menu at the top right
   assistants: ['AI assistants', AssistantsPage, 'optional'],
   authentication: ['Authentication', AuthPage, 'optional'],
 };

@@ -31,6 +31,7 @@ export function SettingsMenu({ name, dark, onTheme, tabs, visible, onToggle, sig
       {open && (
         <div className="absolute right-0 top-full z-50 w-64 bg-surface border border-border rounded-lg shadow-lg divide-y divide-border overflow-hidden">
           <button type="button" onClick={onTheme} className={item}>{dark ? 'Light' : 'Dark'} mode</button>
+          {signedIn && <a href="#guide" onClick={() => setOpen(false)} className={`block ${item}`}>Goal and philosophy</a>}
           {signedIn && <a href="#settings" onClick={() => setOpen(false)} className={`block ${item}`}>Settings and API key</a>}
           {tabs.length > 0 && (
             <div className="px-4 py-2.5">
