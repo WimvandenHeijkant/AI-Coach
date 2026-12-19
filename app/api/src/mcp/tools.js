@@ -6,6 +6,8 @@ import { addDays, loadPlan, loadTrends, today } from '../training.js';
 import * as db from '../db/connection.js';
 import { addNote, newNote, notesBetween, noteUpdate, openNotes, updateNote } from '../notes.js';
 import { classify, setLabel } from '../classify.js';
+import { exerciseLoad, loadBalance, loadFocus, loadNights } from '../load.js';
+import { changePlan, planChange } from '../planChanges.js';
 import { sportGroup } from '../sports.js';
 import { HIDDEN_KINDS, shorten, withoutPrivate } from './private.js';
 
@@ -17,8 +19,10 @@ export const INSTRUCTIONS = `AI Coach holds the training and health data of one 
 - When the user tells you how they feel or why training went differently (illness, injury, stress, sleep, travel, how a session felt), save it with add_note and tell them in one line what you saved. Save what they said, not your conclusions. If something is unfinished, set followUpOn. Check the notes first: add to an existing one with update_note rather than making a second about the same thing.
 - Take notes into account when you judge training: missed sessions during illness are not a lack of discipline, and after illness building up gently comes before catching up.
 - The history is still being copied, newest first. Before "activitiesFrom" data is missing, which is not the same as no training. Say so when it matters.
-- Planned versus done: "missed" means no activity was found for it. The user may have done it on another day without starting the workout on the watch, so look at the notes and ask before drawing conclusions. "extra" means training without a plan, "unknown" means not copied yet.
+- Planned versus done: "missed" means no activity was found for it. The user may have done it on another day without starting the workout on the watch, so look at the notes and ask before drawing conclusions. "extra" means training without a plan, "unknown" means not copied yet, "skipped" means the user chose not to do it, and "other" is something planned that is not training, such as a sauna.
+- When the user changes the plan (another day, skipping, something else instead, or done without the watch), record it with change_plan and a short note. It is kept only here: say that Garmin and TrainingPeaks still show the old plan. Replacing one thing by another is skip plus add. If the change is clear, do it and confirm in one line; if you cannot tell which entry is meant, ask.
 - Not everything recorded is training. "movement" is everyday activity, such as cycling with the children: it is good and it counts, but report it apart and never judge it as a training session. Each activity says whether it counts as training or movement and why. That is a proposal from heart rate, duration and load, unless the user decided. When the user says otherwise, use set_training_or_movement. When a recent one has "sure": false, you may ask.
+- For how hard to train, look at get_training_load (acute against chronic load, load focus) together with sleep score and heart rate variability against its normal range.
 - Days are the user's local days, weeks start on Monday. Units are in the field names.
 - Answer in the user's language. This is training data, not a diagnosis: for complaints or odd values, point to a doctor.`;
 
@@ -48,10 +52,11 @@ const activityRow = ({ workoutId, aboveZone1Seconds, label, labelBy, ...a }) => 
 
 function totals(entries) {
   const movement = entries.filter((e) => e.status === 'movement'), extra = entries.filter((e) => e.status === 'extra');
-  const plan = entries.filter((e) => !['extra', 'movement'].includes(e.status)), count = (s) => plan.filter((e) => e.status === s).length;
+  const plan = entries.filter((e) => !['extra', 'movement', 'skipped', 'other'].includes(e.status)), count = (s) => plan.filter((e) => e.status === s).length;
   const done = [...plan, ...extra].flatMap((e) => e.activities), moved = movement.flatMap((e) => e.activities), seconds = (list) => minutes(sum(list.flatMap((e) => e.activities), (a) => a.seconds));
   return {
     sessionsPlanned: plan.length, sessionsDone: count('done'), sessionsMissed: count('missed'), sessionsAhead: count('planned'), sessionsUnknown: count('unknown'),
+    sessionsSkipped: entries.filter((e) => e.status === 'skipped').length,
     plannedMinutes: minutes(sum(plan, (e) => e.plannedSeconds)), doneFromPlanMinutes: seconds(plan),
     extraTrainingSessions: extra.length, extraTrainingMinutes: seconds(extra),
     trainingKm: round(sum(done, (a) => a.km)), trainingLoad: Math.round(sum(done, (a) => a.load)),
@@ -60,12 +65,14 @@ function totals(entries) {
 }
 const planEntry = (e) => tidy({
   day: e.day, status: e.status, sport: e.sport, name: e.name, plannedDay: e.plannedDay === e.day ? null : e.plannedDay,
-  plannedMinutes: minutes(e.plannedSeconds),
+  plannedMinutes: minutes(e.plannedSeconds), plannedId: e.plannedId, note: e.note, changedByUser: e.changed || null, addedByUser: e.own || null,
   activities: e.activities.length ? e.activities.map((a) => tidy({ id: a.id, name: a.name, type: a.type, minutes: minutes(a.seconds),
     distanceKm: a.km ? round(a.km, 2) : null, averageHeartRateBpm: a.heartRate, trainingLoad: round(a.load, 0), countsAs: a.countsAs })) : null,
 });
 const noteEntry = (n) => tidy({ id: n.id, kind: n.kind, text: n.text, fromDay: n.fromDay, toDay: n.toDay, score: n.score, activityId: n.activityId,
   status: n.status, followUpOn: n.followUpOn, followUpQuestion: n.followUpQuestion, answers: n.updates.filter((u) => u.text).map((u) => ({ day: u.at.slice(0, 10), text: u.text })) });
+const balanceRow = ({ acute, chronic, optimalLow, optimalHigh, ...r }) => tidy({ ...r, acute: round(acute, 0), chronic: round(chronic, 0),
+  optimalAcuteLow: round(optimalLow, 0), optimalAcuteHigh: round(optimalHigh, 0) });
 const monday = (d) => addDays(d, -((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7));
 
 // Averages the points of a chart down to at most `most` rows.
@@ -91,14 +98,14 @@ export const TOOLS = [
     input: {},
     async run() {
       const now = today(), weekAgo = addDays(now, -6), before = addDays(now, -34);
-      const [plan, daily, coverage, sync, latest, notes, open] = await Promise.all([
+      const [plan, daily, coverage, sync, latest, notes, open, balance] = await Promise.all([
         loadPlan(before, addDays(now, 21)),
         db.query(`${DAILY} WHERE day >= $1 ORDER BY "DailyValues".day`, [before]),
         db.queryOne(`SELECT (SELECT count(*)::int FROM "Activities") AS activities, (SELECT min(day)::text FROM "Activities") AS "activitiesFrom",
                             (SELECT min(day)::text FROM "DailyValues") AS "dailyValuesFrom"`),
         db.queryOne('SELECT status, "startedAt", "finishedAt" FROM "SyncRuns" ORDER BY id DESC LIMIT 1'),
         db.queryOne(`SELECT max("fetchedAt") AS at FROM "RawRecords" WHERE status = 'ok'`),
-        notesBetween(before, addDays(now, 21), 30), openNotes(),
+        notesBetween(before, addDays(now, 21), 30), openNotes(), loadBalance(weekAgo, now),
       ]);
       const average = (rows) => Object.fromEntries(['sleepHours', 'sleepScore', 'hrvMs', 'restingHeartRateBpm', 'averageStress'].map((k) => {
         const values = rows.map((r) => r[k]).filter((v) => v != null);
@@ -112,14 +119,15 @@ export const TOOLS = [
         lastSync: { status: sync?.status ?? 'never', startedAt: sync?.startedAt ?? null, latestDataAt: latest?.at ?? null },
         last7Days: { training: totals(between(weekAgo, now).filter((e) => e.status !== 'planned')), averages: { days: recent.length, ...average(recent) } },
         fourWeeksBefore: { training: totals(between(before, addDays(weekAgo, -1))), averages: { days: earlier.length, ...average(earlier) } },
+        trainingLoad: balance.length ? balanceRow(balance.at(-1)) : null,
         todayValues: tidy(daily.rows.find((r) => r.day === now) ?? {}),
-        comingUp: plan.entries.filter((e) => e.status === 'planned').map(planEntry),
+        comingUp: plan.entries.filter((e) => e.day >= now && ['planned', 'other'].includes(e.status)).map(planEntry),
       };
     },
   },
   {
     name: 'get_training_plan', title: 'Planned versus done',
-    description: 'Every planned workout and every activity per day, matched: done, missed, planned (still to come), extra (training without a plan), movement (everyday activity, not training) or unknown. With totals. At most 100 days; for longer periods use get_training_summary.',
+    description: 'Every planned workout and every activity per day, matched: done, missed, planned (still to come), extra (training without a plan), skipped (on purpose), other (planned, but not training), movement (everyday activity, not training) or unknown. With totals. At most 100 days; for longer periods use get_training_summary.',
     input: range,
     async run(args) {
       checkRange(args, 100);
@@ -193,12 +201,30 @@ export const TOOLS = [
   },
   {
     name: 'get_daily_values', title: 'Sleep and recovery per day',
-    description: 'Per day: sleep, sleep score, heart rate variability, resting heart rate, stress, Body Battery, steps and intensity minutes. At most 400 days.',
+    description: 'Per day: sleep, sleep score, heart rate variability with its 7-day average, normal range and status, resting heart rate, stress, Body Battery, steps and intensity minutes. At most 400 days.',
     input: range,
     async run(args) {
       checkRange(args, 400);
-      const { rows } = await db.query(`${DAILY} WHERE day BETWEEN $1 AND $2 ORDER BY "DailyValues".day`, [args.from, args.to]);
-      return { ...args, days: rows.map(tidy) };
+      const [{ rows }, nights] = await Promise.all([
+        db.query(`${DAILY} WHERE day BETWEEN $1 AND $2 ORDER BY "DailyValues".day`, [args.from, args.to]), loadNights(args.from, args.to)]);
+      const hrv = new Map(nights.map((n) => [n.day, { hrvWeekAverageMs: n.hrvWeek, hrvNormalLowMs: n.hrvLow, hrvNormalHighMs: n.hrvHigh, hrvStatus: n.hrvStatus }]));
+      return { ...args, days: rows.map((r) => tidy({ ...r, ...hrv.get(r.day) })) };
+    },
+  },
+  {
+    name: 'get_training_load', title: 'Training load and load focus',
+    description: 'Per day: acute load (Garmin\'s load of about the last 7 days), chronic load (the long-term load), the range Garmin calls optimal for the acute load, their ratio and the training status; and the exercise load of that day, for training and for movement. Also the current load focus: the load of the last 4 weeks that was anaerobic, high aerobic and low aerobic, each with its target range. At most 400 days.',
+    input: range,
+    async run(args) {
+      checkRange(args, 400);
+      const [balance, focus, exercise] = await Promise.all([loadBalance(args.from, args.to), loadFocus(), exerciseLoad(args.from, args.to)]);
+      const days = new Map(balance.map((b) => [b.day, balanceRow(b)]));
+      for (const [d, list] of Map.groupBy(exercise, (e) => e.day)) {
+        const of = (as) => round(sum(list.filter((e) => e.as === as), (e) => e.load), 0);
+        days.set(d, { day: d, ...days.get(d), exerciseLoadTraining: of('training'), exerciseLoadMovement: of('movement') });
+      }
+      return { ...args, loadFocusLast4Weeks: focus && { ...focus, parts: focus.parts.map((p) => tidy({ ...p, load: round(p.load, 0) })) },
+        days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)) };
     },
   },
   {
@@ -220,6 +246,16 @@ export const TOOLS = [
       const changed = await setLabel('garmin', ids, as === 'automatic' ? null : as, by);
       if (!changed.length) throw explain('No activity with that id.');
       return { changed, as, ...(changed.length < ids.length && { notFound: ids.filter((i) => !changed.includes(i)) }) };
+    },
+  },
+  {
+    name: 'change_plan', title: 'Change the plan', writes: true,
+    description: 'Records how the plan changed, with a short note: move an entry to another day, skip it, mark it as done without a recording, or add something of your own such as a sauna. Only in AI Coach; nothing is sent to Garmin or TrainingPeaks. Can be undone.',
+    input: planChange, logged: ({ action, plannedId, toDay }) => ({ action, plannedId, toDay }),
+    async run(args, { by }) {
+      const { plannedId, day: on } = await changePlan(args, by, today());
+      const { entries } = await loadPlan(on, on);
+      return { changed: args.action, plannedId, thatDay: { day: on, entries: entries.map(planEntry) }, note: 'Garmin and TrainingPeaks are not changed.' };
     },
   },
   {

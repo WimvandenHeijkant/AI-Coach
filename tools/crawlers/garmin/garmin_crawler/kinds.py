@@ -64,6 +64,8 @@ RANGES = {
     "running_tolerance": lambda g, a, b: g.get_running_tolerance(a, b, "daily"),
     "running_economy": lambda g, a, b: g.get_running_economy_range(a, b),
     "power_to_weight": lambda g, a, b: g.get_power_to_weight_range(a, b),
+    # Per day: acute and chronic load, the optimal range and the training status.
+    "training_load": lambda g, a, b: g.get_weekly_training_status(a, b),
     "calendar_events": lambda g, a, b: g.get_calendar_events(a, b),
     "scheduled_workouts": lambda g, a, b: g.get_scheduled_workouts_by_period(a, b),
 }
@@ -73,6 +75,8 @@ FUTURE_RANGES = ("calendar_events", "scheduled_workouts")
 # planned for. So each one we see is also kept under its own id.
 SCHEDULE = "scheduled_workouts"
 PLANNED_WORKOUT = "planned_workout"
+# One request gives 28 days, so a year of these comes before the long phases.
+YEAR_FIRST = (SCHEDULE, "training_load")
 
 # Fetched per day. The summary comes first: if it shows the watch was not worn,
 # the others are skipped for that day.

@@ -49,6 +49,17 @@ movement (a ride with the children, a walk), from the sport, whether it was star
 rate zone 1 and the load. Statistics keep the two apart. Your own choice, on the page or through an assistant, always wins
 and is kept in `"ActivityLabels"`.
 
+## Changes to the plan
+
+The plan comes from TrainingPeaks through Garmin. If you do something else, tell your assistant: it can move or skip a
+workout, mark one as done without a recording, or add something of your own, such as a sauna, with a short note. These
+changes are laid over the plan (`"PlanChanges"`, `"PlanItems"`) and never sent to Garmin. If Garmin moves the same workout
+later, Garmin wins. You can undo them on the dashboard.
+
+## Optional tabs
+
+**AI assistants** and **Authentication** are hidden. Turn them on in the settings menu at the top right; it is kept per person.
+
 ## AI assistants (MCP)
 
 Claude, ChatGPT and other assistants can read the data through an MCP server at `<PUBLIC_BASE_URL>/mcp`. It is off until
@@ -59,7 +70,7 @@ both settings below are in `.env`, and it needs sign-in. The **AI assistants** p
 | `MCP_OIDC_ISSUER` | The issuer of a second client at your provider, for Authentik `https://<address>/application/o/<slug>/` |
 | `MCP_OIDC_CLIENT_ID` | The ID of that client. Not the same one as the GUI uses |
 
-Assistants can read the data and save notes: how you feel, why training went differently, and when to ask again. They
+Assistants can read the data, save notes (how you feel, why training went differently, when to ask again) and record changes to the plan. They
 cannot change measured data or delete anything. Notes are in the `"Notes"` table. GPS coordinates, personal details and device numbers are left out (`app/api/src/mcp/private.js`); the rest of what
 an assistant reads goes to its supplier. `OIDC_REQUIRED_GROUP` applies here too.
 

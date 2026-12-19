@@ -27,8 +27,19 @@ export function plannedSeconds(steps) {
 // calendar:   [{ id, workoutId, day, name, sport, seconds }] still on the Garmin calendar
 // remembered: the same, for every planned workout ever seen there
 // activities: [{ id, day, type, seconds, workoutId, and what classify needs, workout: { name, steps } | null, ... }]
+// items:      [{ id, day, name, sport, seconds, training, note }] planned by the athlete, not on the calendar
+// changes:    [{ plannedId, fromDay, day, outcome, note }] what the athlete did to a planned entry, laid over the plan
 // syncedFrom: first day whose activities are in; before it nothing can be called missed
-export function matchPlan({ calendar, remembered, activities: recorded, today, syncedFrom }) {
+export function matchPlan({ calendar: onGarmin, remembered: seen, items = [], changes = [], activities: recorded, today, syncedFrom }) {
+  const changeOf = new Map(changes.map((c) => [c.plannedId, c]));
+  const change = (p) => {
+    const c = changeOf.get(String(p.id));
+    // Planned for another day by now in Garmin itself: that is newer than the change.
+    if (!c || c.fromDay !== p.day) return { ...p, plannedDay: p.day };
+    return { ...p, plannedDay: p.day, day: c.day ?? p.day, outcome: c.outcome, note: c.note ?? p.note, changed: true };
+  };
+  const calendar = onGarmin.map(change), remembered = seen.map(change), added = items.map((i) => change({ ...i, own: true }));
+  const about = (p) => ({ plannedId: p ? String(p.id) : null, note: p?.note ?? null, changed: p?.changed ?? false, own: p?.own ?? false });
   const activities = recorded.map((a) => ({ ...a, countsAs: classify(a) }));
   const isTraining = (a) => a.countsAs.as === 'training';
   const entries = [], used = new Set();
@@ -45,7 +56,7 @@ export function matchPlan({ calendar, remembered, activities: recorded, today, s
     if (linked.has(key)) { linked.get(key).activities.push(strip(a)); continue; }
     const plan = known.get(String(a.workoutId));
     linked.set(key, {
-      status: 'done', day: a.day, plannedDay: plan?.day ?? null,
+      status: 'done', day: a.day, plannedDay: plan?.plannedDay ?? null, ...about(plan),
       name: plan?.name ?? a.workout?.name ?? a.name, sport: sportGroup(plan?.sport ?? a.type),
       plannedSeconds: plan?.seconds ?? plannedSeconds(a.workout?.steps), activities: [strip(a)],
     });
@@ -54,18 +65,22 @@ export function matchPlan({ calendar, remembered, activities: recorded, today, s
   const done = new Set(activities.filter(isTraining).map((a) => a.workoutId).filter((id) => id != null).map(String));
 
   // 2. Other planned workouts: done if there was training in the same sport that day.
-  const rest = [...calendar, ...remembered.filter((p) => !onCalendar.has(String(p.id)))];
+  const rest = [...calendar, ...added, ...remembered.filter((p) => !onCalendar.has(String(p.id)))];
   for (const p of rest) {
+    if (p.training === false) {
+      entries.push({ status: p.outcome === 'skipped' ? 'skipped' : 'other', day: p.day, plannedDay: p.plannedDay, name: p.name, sport: p.sport, plannedSeconds: p.seconds ?? null, activities: [], ...about(p) });
+      continue;
+    }
     if (done.has(String(p.workoutId))) continue;
     const sport = sportGroup(p.sport);
-    const match = p.day <= today && activities
+    const match = p.day <= today && p.outcome !== 'skipped' && activities
       .filter((a) => !used.has(a.id) && isTraining(a) && a.day === p.day && sportGroup(a.type) === sport)
       .sort((a, b) => Math.abs(a.seconds - (p.seconds ?? 0)) - Math.abs(b.seconds - (p.seconds ?? 0)))[0];
     // Gone from the calendar without an activity: moved or cancelled, so no longer planned.
-    if (!match && !onCalendar.has(String(p.id))) continue;
+    if (!match && !p.own && p.outcome !== 'done' && !onCalendar.has(String(p.id))) continue;
     if (match) used.add(match.id);
     const open = p.day >= today ? 'planned' : syncedFrom && p.day >= syncedFrom ? 'missed' : 'unknown';
-    entries.push({ status: match ? 'done' : open, day: p.day, plannedDay: p.day, name: p.name, sport,
+    entries.push({ ...about(p), status: match ? 'done' : p.outcome ?? open, day: p.day, plannedDay: p.plannedDay, name: p.name, sport,
       plannedSeconds: p.seconds ?? null, activities: match ? [strip(match)] : [] });
   }
 

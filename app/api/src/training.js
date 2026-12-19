@@ -1,5 +1,6 @@
 // Training data for the GUI and the MCP server.
 import * as db from './db/connection.js';
+import { MOST_DAYS, planChangesBetween } from './planChanges.js';
 import { decoupling, matchPlan } from './planning.js';
 
 export const addDays = (day, n) => new Date(Date.parse(day) + n * 86400e3).toISOString().slice(0, 10);
@@ -18,8 +19,8 @@ const EASY_SHARE = 0.75;
 // Planned and done, matched, for a range of days.
 export async function loadPlan(from, to) {
   // Look further on both sides: a workout can be done before or after its planned day.
-  const range = [addDays(from, -21), addDays(to, 21)];
-  const [calendar, remembered, activities, limits] = await Promise.all([
+  const range = [addDays(from, -MOST_DAYS), addDays(to, MOST_DAYS)];
+  const [calendar, remembered, activities, limits, own] = await Promise.all([
     db.query(`SELECT DISTINCT ON (e->>'workoutScheduleId') ${PLANNED('e')}
               FROM "RawRecords" r, jsonb_array_elements(CASE WHEN jsonb_typeof(r.payload) = 'array' THEN r.payload ELSE '[]' END) e
               WHERE r.source = 'garmin' AND r.kind = 'scheduled_workouts' AND r.status = 'ok' AND e->>'calendarDate' BETWEEN $1 AND $2
@@ -36,8 +37,9 @@ export async function loadPlan(from, to) {
     db.queryOne(`SELECT (SELECT min(day)::text FROM "Activities") AS "syncedFrom",
                         (SELECT min(e->>'calendarDate') FROM "RawRecords" r, jsonb_array_elements(CASE WHEN jsonb_typeof(r.payload) = 'array' THEN r.payload ELSE '[]' END) e
                          WHERE r.source = 'garmin' AND r.kind = 'scheduled_workouts' AND r.status = 'ok') AS "calendarFrom"`),
+    planChangesBetween(range),
   ]);
-  const entries = matchPlan({ calendar: calendar.rows, remembered: remembered.rows, activities: activities.rows,
+  const entries = matchPlan({ calendar: calendar.rows, remembered: remembered.rows, activities: activities.rows, ...own,
     today: today(), syncedFrom: limits.syncedFrom });
   return { ...limits, today: today(), from, to, entries: entries.filter((e) => e.day >= from && e.day <= to) };
 }

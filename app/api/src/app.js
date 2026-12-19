@@ -10,6 +10,7 @@ import { readMcpConfig } from './mcp/auth.js';
 import { assistantsRouter, mcpRouter } from './mcp/router.js';
 import { dataRouter } from './routes/data.js';
 import { notesRouter } from './routes/notes.js';
+import { preferencesRouter } from './routes/preferences.js';
 import { ingestRouter } from './routes/ingest.js';
 import { statusRouter } from './routes/status.js';
 import { workerRouter } from './routes/worker.js';
@@ -35,6 +36,7 @@ export function createApp() {
   app.use('/api/crawlers', sameOrigin, auth.requireUser, crawlersRouter());
   app.use('/api/data', sameOrigin, auth.requireUser, dataRouter());
   app.use('/api/notes', sameOrigin, auth.requireUser, notesRouter());
+  app.use('/api/preferences', sameOrigin, auth.requireUser, preferencesRouter());
   app.use('/api/assistants', sameOrigin, auth.requireUser, assistantsRouter(mcp));
   // For AI assistants: needs a token from the identity provider.
   app.use(mcpRouter(mcp));

@@ -90,3 +90,21 @@ test('decoupling', () => {
   series.activityDetailMetrics.slice(20).forEach((p) => { p.metrics[2] = 1.8; });
   assert.equal(decoupling(series), null, 'a run that slows down says nothing');
 });
+
+test('changes to the plan', () => {
+  const calendar = [plan(1, '2026-12-18'), plan(2, '2026-12-18', { sport: 'cycling' }), plan(3, '2026-12-17', { sport: 'yoga' }), plan(4, '2026-12-21')];
+  const changes = [{ plannedId: '1', fromDay: '2026-12-18', day: '2026-12-20', outcome: null, note: 'Geen tijd' },
+    { plannedId: '2', fromDay: '2026-12-18', day: null, outcome: 'skipped', note: null }, { plannedId: '3', fromDay: '2026-12-17', day: null, outcome: 'done', note: null },
+    { plannedId: '4', fromDay: '2026-12-22', day: '2026-12-23', outcome: null, note: null }];   // outdated: Garmin moved it itself
+  const items = [{ id: 'own-1', day: '2026-12-16', name: 'Sauna', sport: 'sauna', seconds: null, training: false, note: null }];
+  const entries = match({ calendar, changes, items, activities: [act(1, '2026-12-18', { type: 'cycling', seconds: 4000, heartRate: 140, load: 90, aboveZone1Seconds: 3000 })] });
+  assert.deepEqual(entries.map((e) => [e.plannedId ?? null, e.status, e.day, e.plannedDay]), [['own-1', 'other', '2026-12-16', '2026-12-16'], ['3', 'done', '2026-12-17', '2026-12-17'],
+    [null, 'extra', '2026-12-18', null], ['2', 'skipped', '2026-12-18', '2026-12-18'], ['1', 'planned', '2026-12-20', '2026-12-18'], ['4', 'planned', '2026-12-21', '2026-12-21']]);
+  assert.equal(entries.at(-2).note, 'Geen tijd');
+});
+
+test('a moved workout is done on its new day', () => {
+  const changes = [{ plannedId: '1', fromDay: '2026-12-16', day: '2026-12-18', outcome: null, note: null }];
+  const entries = match({ calendar: [plan(1, '2026-12-16')], changes, activities: [act(1, '2026-12-18')] });
+  assert.deepEqual(entries.map((e) => [e.status, e.day, e.plannedDay]), [['done', '2026-12-18', '2026-12-16']]);
+});

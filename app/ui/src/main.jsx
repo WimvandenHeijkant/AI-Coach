@@ -7,18 +7,21 @@ import DashboardPage from './DashboardPage.jsx';
 import { AuthPage, SignIn } from './Auth.jsx';
 import { ActivitiesPage, DailyPage } from './DataPages.jsx';
 import NotesPage from './NotesPage.jsx';
+import { SettingsMenu } from './SettingsMenu.jsx';
 import { Notice } from './ui.jsx';
 import './index.css';
 
+// Optional tabs are hidden until you turn them on in the settings menu. Their address always works.
 const PAGES = {
   dashboard: ['Dashboard', DashboardPage],
   activities: ['Activities', ActivitiesPage],
   notes: ['Notes', NotesPage],
   daily: ['Daily values', DailyPage],
   crawlers: ['Crawlers', CrawlersPage],
-  assistants: ['AI assistants', AssistantsPage],
-  authentication: ['Authentication', AuthPage],
+  assistants: ['AI assistants', AssistantsPage, 'optional'],
+  authentication: ['Authentication', AuthPage, 'optional'],
 };
+const OPTIONAL = Object.entries(PAGES).filter(([, p]) => p[2]).map(([id, [label]]) => ({ id, label }));
 const fromHash = () => (PAGES[window.location.hash.slice(1)] ? window.location.hash.slice(1) : 'dashboard');
 const prefersDark = () => (localStorage.getItem('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
 
@@ -26,6 +29,7 @@ function App() {
   const [page, setPage] = useState(fromHash);
   const [dark, setDark] = useState(prefersDark);
   const [auth, setAuth] = useState(null);
+  const [visible, setVisible] = useState([]);
   const [error, setError] = useState(null);
   useEffect(() => {
     const load = () => api('auth/me').then(setAuth, (e) => setError(e.message));
@@ -39,6 +43,16 @@ function App() {
     return () => window.removeEventListener('hashchange', update);
   }, []);
   useEffect(() => { document.documentElement.classList.toggle('dark', dark); }, [dark]);
+  const signedIn = Boolean(auth && (!auth.enabled || auth.user));
+  useEffect(() => {
+    if (signedIn) api('preferences').then((p) => setVisible(p.visibleTabs), (e) => setError(e.message));
+  }, [signedIn]);
+  const toggleTab = async (id) => {
+    const next = visible.includes(id) ? visible.filter((t) => t !== id) : [...visible, id];
+    setVisible(next);
+    if (page === id && !next.includes(id)) window.location.hash = 'dashboard';
+    try { await api('preferences', { method: 'PUT', body: { visibleTabs: next } }); setError(null); } catch (e) { setVisible(visible); setError(e.message); }
+  };
   const switchTheme = () => {
     localStorage.setItem('theme', dark ? 'light' : 'dark');
     setDark(!dark);
@@ -47,7 +61,6 @@ function App() {
     try { setAuth(await api('auth/logout', { method: 'POST' }).then(() => api('auth/me'))); } catch (e) { setError(e.message); }
   };
   const Page = PAGES[page][1];
-  const needsSignIn = auth?.enabled && !auth.user;
   return (
     <>
       <header className="bg-surface border-b border-border">
@@ -57,18 +70,18 @@ function App() {
             AI Coach
           </span>
           <nav className="flex gap-1 order-last sm:order-none w-full sm:w-auto overflow-x-auto">
-            {auth && !needsSignIn && Object.entries(PAGES).map(([id, [label]]) => (
+            {signedIn && Object.entries(PAGES).filter(([id, p]) => !p[2] || visible.includes(id)).map(([id, [label]]) => (
               <a key={id} href={`#${id}`} aria-current={page === id ? 'page' : undefined}
                 className={`px-3 py-3 text-sm font-medium whitespace-nowrap border-b-2 ${page === id ? 'border-brand text-text' : 'border-transparent text-text-muted hover:text-text'}`}>{label}</a>
             ))}
           </nav>
-          <button type="button" onClick={switchTheme} className="ml-auto text-sm text-text-muted hover:text-text">{dark ? 'Light' : 'Dark'} mode</button>
-          {auth?.user && <span className="text-sm flex gap-3">{auth.user.name}<button type="button" onClick={signOut} className="text-text-muted hover:text-text">Sign out</button></span>}
+          <SettingsMenu name={auth?.user?.name} dark={dark} onTheme={switchTheme} tabs={signedIn ? OPTIONAL : []} visible={visible}
+            onToggle={toggleTab} onSignOut={auth?.user && signOut} />
         </div>
       </header>
       <main className="max-w-7xl mx-auto p-4 sm:p-6">
         {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
-        {needsSignIn ? <SignIn /> : auth && <Page auth={auth} />}
+        {signedIn ? <Page auth={auth} /> : auth && <SignIn />}
       </main>
     </>
   );

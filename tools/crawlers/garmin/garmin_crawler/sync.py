@@ -176,8 +176,8 @@ class Sync:
         for block in range(current + 1, current + 4):
             self.one_block(block, kinds.FUTURE_RANGES)
         self.one_block(current, kinds.RANGES)
-        for block in range(current - 1, current - 14, -1):   # a year of planning, before the long phases
-            self.one_block(block, (kinds.SCHEDULE,))
+        for block in range(current - 1, current - 14, -1):   # a year, before the long phases
+            self.one_block(block, kinds.YEAR_FIRST)
 
     def snapshots(self):
         key = self.today.isoformat()

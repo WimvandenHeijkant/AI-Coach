@@ -2,7 +2,9 @@
 import express, { Router } from 'express';
 import * as db from '../db/connection.js';
 import { classify, setLabel } from '../classify.js';
-import { loadPlan, loadTrends } from '../training.js';
+import { loadAndRecovery } from '../load.js';
+import { changePlan } from '../planChanges.js';
+import { loadPlan, loadTrends, today } from '../training.js';
 
 const FILES_DIR = process.env.FILES_DIR || '/data/files';
 const page = (q) => [Math.min(Math.max(parseInt(q.limit, 10) || 50, 1), 200), Math.max(parseInt(q.offset, 10) || 0, 0)];
@@ -50,7 +52,15 @@ export function dataRouter() {
     res.json(await loadPlan(from, to));
   });
 
+  // Back to the plan as it was, or away with something that was added here.
+  router.post('/plan/:id/:action', async (req, res) => {
+    const { id, action } = req.params;
+    if (!['undo', 'remove'].includes(action)) return res.status(404).json({ error: 'Not found' });
+    res.json(await changePlan({ action, plannedId: id }, 'You', today()));
+  });
+
   router.get('/trends', async (_req, res) => res.json(await loadTrends()));
+  router.get('/load', async (_req, res) => res.json(await loadAndRecovery()));
 
   // Everything stored under one key: an activity id or a day.
   router.get('/records/:source/:key', async (req, res) => {

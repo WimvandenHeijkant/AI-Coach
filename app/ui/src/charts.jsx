@@ -173,3 +173,68 @@ export function TrendChart({ points, window: size = 5, color, unit = '', digits 
     </>
   );
 }
+
+// data: [{ key, label, title, values: { [line.id]: number | null }, band: [low, high] | null }], one per day, gaps included.
+// A day without a label gets none on the axis. Lines up with a ColumnChart of the same days.
+export function LineChart({ data, lines, band, unit = '', digits = 0, label }) {
+  const [ref, width] = useWidth();
+  const [active, setActive] = useState(null);
+  const values = data.flatMap((d) => [...lines.map((l) => d.values[l.id]), ...(band && d.band ? d.band : [])]).filter((v) => v != null);
+  const scale = ticks(Math.min(...values), Math.max(...values), 10 ** -digits);
+  const plot = HEIGHT - TOP - BOTTOM, [low, high] = [scale.list[0], scale.list.at(-1)], step = (width - LEFT) / data.length;
+  const x = (i) => LEFT + step * (i + 0.5), y = (v) => TOP + plot * (1 - (v - low) / (high - low));
+  // Stretches of days without a gap, as lists of indexes.
+  const stretches = (has) => data.reduce((list, d, i) => {
+    if (!has(d)) return list;
+    if (i && has(data[i - 1])) list.at(-1).push(i); else list.push([i]);
+    return list;
+  }, []);
+  let lastLabel = -Infinity;
+  const labels = data.map((d, i) => ({ i, text: d.label })).filter((l) => l.text && x(l.i) - lastLabel >= 48 && (lastLabel = x(l.i)));
+  const clamp = (i) => Math.min(data.length - 1, Math.max(0, i));
+  const keys = (e) => {
+    const move = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (move) { e.preventDefault(); setActive((i) => clamp((i ?? data.length - 1) + move)); }
+  };
+  const d = active != null && data[active];
+  const range = (r) => (r ? `${number(r[0], digits)}–${number(r[1], digits)}${unit}` : '–');
+  return (
+    <>
+      <Legend items={[...lines.map((l) => ({ ...l, line: true })), ...(band ? [band] : [])]} />
+      <div ref={ref} className="relative" onPointerLeave={() => setActive(null)}>
+        {width > 0 && (
+          <svg width={width} height={HEIGHT} role="img" aria-label={`${label}. Use the arrow keys to read the values.`} tabIndex={0} className="block"
+            onPointerMove={(e) => setActive(clamp(Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left - LEFT) / step)))}
+            onKeyDown={keys} onFocus={() => setActive(data.length - 1)} onBlur={() => setActive(null)}>
+            <rect width={width} height={HEIGHT} fill="transparent" />
+            {band && stretches((v) => v.band).map((part) => (
+              <polygon key={part[0]} fill={band.color} points={[...part.map((i) => [i, 1]), ...[...part].reverse().map((i) => [i, 0])]
+                .flatMap(([i, side]) => (part.length > 1 ? [`${x(i)},${y(data[i].band[side])}`]
+                  : [-1, 1].map((s) => `${x(i) + (side ? s : -s) * step / 2},${y(data[i].band[side])}`))).join(' ')} />
+            ))}
+            <Grid scale={scale} y={y} width={width} unit="" />
+            {labels.map((l) => <text key={l.i} x={Math.min(x(l.i), width - l.text.length * 3)} y={HEIGHT - 6} textAnchor="middle" className="fill-text-muted text-[11px]">{l.text}</text>)}
+            {lines.map((l) => stretches((v) => v.values[l.id] != null).map((part) => (
+              <g key={`${l.id} ${part[0]}`}>
+                <polyline points={part.map((i) => `${x(i)},${y(data[i].values[l.id])}`).join(' ')} fill="none" stroke={l.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+                {(l.dots || part.length === 1) && part.map((i) => <circle key={i} cx={x(i)} cy={y(data[i].values[l.id])} r="4" fill={l.color} stroke="var(--ia-surface)" strokeWidth="1.5" />)}
+              </g>
+            )))}
+            {d && <><line x1={x(active)} x2={x(active)} y1={TOP} y2={TOP + plot} stroke="var(--ia-text-muted)" />
+              {lines.map((l) => d.values[l.id] != null && <circle key={l.id} cx={x(active)} cy={y(d.values[l.id])} r="5" fill={l.color} stroke="var(--ia-surface)" strokeWidth="2" />)}</>}
+          </svg>
+        )}
+        {d && <Tip x={x(active)} width={width} title={d.title} rows={[...lines.map((l) => ({ ...l, value: d.values[l.id] == null ? '–' : `${number(d.values[l.id], digits)}${unit}` })),
+          ...(band ? [{ label: band.label, value: range(d.band) }] : [])]} />}
+      </div>
+      <details className="text-xs mt-2">
+        <summary className="text-text-muted cursor-pointer">Show as table</summary>
+        <div className="max-h-60 overflow-auto"><table className="mt-2 w-full tabular-nums">
+          <thead><tr><th className="text-left py-1" />{[...lines, ...(band ? [band] : [])].map((l) => <th key={l.label} className="text-right py-1 pl-2 font-medium">{l.label}</th>)}</tr></thead>
+          <tbody>{data.map((r) => <tr key={r.key} className="border-t border-border"><td className="py-1">{r.title}</td>
+            {lines.map((l) => <td key={l.id} className="text-right py-1">{number(r.values[l.id], digits)}</td>)}{band && <td className="text-right py-1">{range(r.band)}</td>}</tr>).reverse()}</tbody>
+        </table></div>
+      </details>
+    </>
+  );
+}

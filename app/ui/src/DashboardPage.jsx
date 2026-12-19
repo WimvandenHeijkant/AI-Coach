@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { useApi } from './api.js';
+import { api, useApi } from './api.js';
 import { ColumnChart, TrendChart } from './charts.jsx';
 import { RecordsDialog } from './DataPages.jsx';
 import { addDays, dayMonth, days, daysBetween, monday, monthName, period, shift, shortWeekday, weekNumber } from './dates.js';
 import { duration, number, words } from './format.js';
 import { CountsAs } from './CountsAs.jsx';
+import { LoadAndRecovery } from './LoadAndRecovery.jsx';
+import { Section, Tile } from './tiles.jsx';
 import { Button, Card, Notice } from './ui.jsx';
 
 const PLANNED = { id: 'planned', label: 'Planned', color: 'var(--chart-neutral)' };
@@ -14,6 +16,7 @@ const MOVEMENT = { id: 'movement', label: 'Movement', color: 'var(--chart-2)' };
 const STATUS = {
   done: ['✓', 'Done', 'text-success'], missed: ['✗', 'Not done', 'text-danger'], planned: ['○', 'Planned', 'text-text-muted'],
   extra: ['+', 'Extra training', 'text-success'], movement: ['•', 'Movement', 'text-text-muted'], unknown: ['?', 'Not synced yet', 'text-text-muted'],
+  skipped: ['–', 'Skipped', 'text-text-muted'], other: ['◇', 'Not training', 'text-text-muted'],
 };
 
 const sum = (list, value) => list.reduce((n, x) => n + (value(x) ?? 0), 0);
@@ -21,37 +24,23 @@ const doneSeconds = (entry) => sum(entry.activities, (a) => a.seconds);
 const within = (entries, from, to) => entries.filter((e) => e.day >= from && e.day <= to);
 function totals(entries) {
   const of = (status) => entries.filter((e) => e.status === status);
-  const plan = entries.filter((e) => e.status !== 'extra' && e.status !== 'movement'), load = (list) => sum(list.flatMap((e) => e.activities), (a) => a.load);
+  const plan = entries.filter((e) => !['extra', 'movement', 'skipped', 'other'].includes(e.status)), load = (list) => sum(list.flatMap((e) => e.activities), (a) => a.load);
   return {
     sessions: plan.length, completed: plan.filter((e) => e.status === 'done').length,
     missed: plan.filter((e) => e.status === 'missed').length, ahead: plan.filter((e) => e.status === 'planned').length,
     planned: sum(plan, (e) => e.plannedSeconds), done: sum(plan, doneSeconds),
-    extras: of('extra').length, extra: sum(of('extra'), doneSeconds), load: load([...plan, ...of('extra')]),
+    skipped: of('skipped').length, extras: of('extra').length, extra: sum(of('extra'), doneSeconds), load: load([...plan, ...of('extra')]),
     movements: of('movement').length, movement: sum(of('movement'), doneSeconds), movementLoad: load(of('movement')),
   };
 }
 const hours = (seconds) => seconds / 3600;
-
-const Tile = ({ label, value, children }) => (
-  <Card className="p-4">
-    <div className="text-sm text-text-muted">{label}</div>
-    <div className="text-2xl font-semibold mt-1">{value}</div>
-    <div className="text-xs text-text-muted mt-1">{children}</div>
-  </Card>
-);
-const Section = ({ title, hint, children }) => (
-  <Card className="p-4 min-w-0">
-    <h2 className="font-semibold">{title}</h2>
-    {hint && <p className="text-xs text-text-muted mt-0.5 mb-3">{hint}</p>}
-    {children}
-  </Card>
-);
 
 export default function DashboardPage() {
   const { data: trends, error } = useApi('data/trends', 60000);
   return (
     <div className="space-y-6">
       <Planning />
+      <LoadAndRecovery />
       {error && <Notice tone="danger">{error}</Notice>}
       {trends && <Trends {...trends} />}
     </div>
@@ -96,7 +85,7 @@ function Planning() {
         <div className={`space-y-4 ${current ? '' : 'opacity-50'}`}>
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
             <Tile label="Planned sessions done" value={t.sessions ? `${t.completed} of ${t.sessions}` : '–'}>
-              {t.sessions ? [due > 0 && `${Math.round(100 * t.completed / due)}% of those due`, t.missed > 0 && `${t.missed} not done`, t.ahead > 0 && `${t.ahead} to go`].filter(Boolean).join(' · ') : 'Nothing planned'}
+              {t.sessions ? [due > 0 && `${Math.round(100 * t.completed / due)}% of those due`, t.missed > 0 && `${t.missed} not done`, t.skipped > 0 && `${t.skipped} skipped`, t.ahead > 0 && `${t.ahead} to go`].filter(Boolean).join(' · ') : 'Nothing planned'}
             </Tile>
             <Tile label="Time from plan" value={duration(t.done)}>{t.sessions ? `of ${duration(t.planned)} planned` : 'Nothing planned'}</Tile>
             <Tile label="Extra training" value={duration(t.extra)}>{t.extras} {t.extras === 1 ? 'session' : 'sessions'} without a plan</Tile>
@@ -116,8 +105,9 @@ function Planning() {
                 })}
                 details={(d) => (d.sessions.sessions ? [{ label: 'planned sessions done', value: `${d.sessions.completed} of ${d.sessions.sessions}` }] : [])} />
             </Section>
-            <Sports entries={entries} />
+            <TimePerType entries={entries} buckets={p.buckets} />
           </div>
+          <Sports entries={entries} />
         </div>
       )}
       {open && <RecordsDialog title={open.name ?? 'Activity'} source={open.source} id={open.id} onClose={() => setOpen(null)} />}
@@ -167,7 +157,24 @@ function Entry({ entry: e, onOpen, onChanged }) {
         <div className="px-2 pb-2"><CountsAs activity={a} onChanged={onChanged} /></div>
         </div>
       ))}
-      {e.activities.length === 0 && <div className="p-2"><Mark status={e.status} /></div>}
+      {e.activities.length === 0 && <div className="p-2"><Mark status={e.status} />{e.status === 'done' && <span className="text-text-muted"> · not recorded</span>}</div>}
+      {(e.changed || e.own || e.note) && <Changed entry={e} onChanged={onChanged} />}
+    </div>
+  );
+}
+
+// The athlete's own change to the plan. It is made through an assistant and can be undone here.
+function Changed({ entry: e, onChanged }) {
+  const [error, setError] = useState(null);
+  const action = e.changed ? 'undo' : 'remove';
+  const act = async () => {
+    try { await api(`data/plan/${encodeURIComponent(e.plannedId)}/${action}`, { method: 'POST' }); await onChanged(); } catch (err) { setError(err.message); }
+  };
+  return (
+    <div className="px-2 pb-2 text-text-muted">
+      {e.note && <p className="italic break-words">{e.note}</p>}
+      {e.own ? 'Added by you' : 'Changed by you'} · <button type="button" onClick={act} className="text-primary dark:text-info hover:underline">{words(action)}</button>
+      {error && <p className="text-danger">{error}</p>}
     </div>
   );
 }
@@ -215,7 +222,35 @@ function Month({ from, to, month, entries, today, onOpen }) {
   );
 }
 
-function Sports({ entries }) {
+// Kinds of training. What is not listed is "Other".
+const TYPES = [
+  { id: 'cycling', label: 'Cycling', color: 'var(--chart-1)', sports: ['cycling'] },
+  { id: 'running', label: 'Running', color: 'var(--chart-2)', sports: ['running'] },
+  { id: 'core', label: 'Core and yoga', color: 'var(--chart-3)', sports: ['yoga', 'pilates', 'strength', 'mobility', 'stretching', 'barre', 'indoor_cardio'] },
+  { id: 'other', label: 'Other', color: 'var(--chart-neutral)' },
+];
+const typeOf = (sport) => (TYPES.find((t) => t.sports?.includes(sport)) ?? TYPES.at(-1)).id;
+
+function TimePerType({ entries, buckets }) {
+  const perType = (list) => {
+    const activities = list.filter((e) => e.status !== 'movement').flatMap((e) => e.activities);
+    return Object.fromEntries(TYPES.map((t) => [t.id, sum(activities.filter((a) => typeOf(a.sport) === t.id), (a) => a.seconds)]));
+  };
+  const all = perType(entries), total = sum(Object.values(all), (v) => v);
+  return (
+    <Section title="Training time per type" hint={total ? TYPES.filter((t) => all[t.id]).map((t) => `${t.label} ${duration(all[t.id])} (${Math.round(100 * all[t.id] / total)}%)`).join(' · ') : 'No training in this period. Movement is not counted here.'}>
+      <ColumnChart label="Training hours per type" unit=" h" groups={[TYPES]}
+        data={buckets.map((b) => {
+          const list = within(entries, b.from, b.to);
+          return { key: b.from, label: b.label, title: b.title, movement: totals(list).movement, values: Object.fromEntries(Object.entries(perType(list)).map(([k, v]) => [k, hours(v)])) };
+        })}
+        details={(d) => (d.movement ? [{ label: 'movement, not in the chart', value: duration(d.movement) }] : [])} />
+    </Section>
+  );
+}
+
+function Sports({ entries: all }) {
+  const entries = all.filter((e) => e.status !== 'other' && e.status !== 'skipped');
   const sports = [...new Set(entries.map((e) => e.sport))].map((sport) => ({ sport, ...totals(entries.filter((e) => e.sport === sport)) }))
     .sort((a, b) => b.done + b.extra + b.movement - a.done - a.extra - a.movement);
   return (
