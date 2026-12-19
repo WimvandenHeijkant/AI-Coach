@@ -39,8 +39,8 @@ export default function DashboardPage() {
   const { data: trends, error } = useApi('data/trends', 60000);
   return (
     <div className="space-y-6">
-      <Planning />
       <LoadAndRecovery />
+      <Planning />
       {error && <Notice tone="danger">{error}</Notice>}
       {trends && <Trends {...trends} />}
     </div>
@@ -63,7 +63,7 @@ function Planning() {
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-bold mr-auto">{p.title}{p.subtitle && <span className="ml-3 text-sm font-normal text-text-muted">{p.subtitle}</span>}</h1>
+        <h2 className="text-xl font-bold mr-auto">{p.title}{p.subtitle && <span className="ml-3 text-sm font-normal text-text-muted">{p.subtitle}</span>}</h2>
         <div className="flex gap-1">
           <Button aria-label={`Previous ${view}`} onClick={() => go({ day: shift(view, day, -1) })}>‹</Button>
           <Button onClick={() => go({ day: local })}>Today</Button>

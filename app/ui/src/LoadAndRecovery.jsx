@@ -28,10 +28,12 @@ export function LoadAndRecovery() {
 }
 
 // ── load ─────────────────────────────────────────────────────────────────
-function Load({ today, balance, focus, exercise, syncedFrom }) {
+function Load({ today, balance, focus, exercise, nights, syncedFrom }) {
   const [range, setRange] = useState('3 months');
   const from = addDays(today, 1 - RANGES[range]);
   const byDay = new Map(balance.map((b) => [b.day, b])), now = balance.at(-1), before = byDay.get(addDays(today, -28));
+  const slept = nights.findLast((n) => n.sleepScore != null), hrv = nights.findLast((n) => n.hrv != null);
+  const night = (n) => (n.day === today ? 'Last night' : `Night to ${dayMonth(n.day)}`);
   const daily = days(from, today).map((d, i) => {
     const b = byDay.get(d);
     const label = range === '12 months' ? (d.endsWith('-01') ? monthName(d, 'short') : null) : i % 7 === 0 ? dayMonth(d) : null;
@@ -45,12 +47,16 @@ function Load({ today, balance, focus, exercise, syncedFrom }) {
           <p className="text-sm text-text-muted">As Garmin calculates it, from heart rate during activities.</p></div>
         <Choice label="Period for training load" options={Object.keys(RANGES)} value={range} onChange={setRange} />
       </div>
-      {now && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      {(now || slept || hrv) && (
+        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+          {now && <>
           <Tile label="7-day load (acute)" value={number(now.acute)}>{now.optimalLow != null && `Optimal is ${number(now.optimalLow)} to ${number(now.optimalHigh)}`}</Tile>
           <Tile label="Long-term load (chronic)" value={number(now.chronic)}>{before?.chronic != null && `${number(before.chronic)} four weeks ago`}</Tile>
           <Tile label="Acute against chronic" value={number(now.ratio, 1)}>{words(now.loadStatus)}</Tile>
           <Tile label="Training status" value={words(now.trainingStatus) || '–'}>{now.day === today ? 'Today' : dayMonth(now.day)}</Tile>
+          </>}
+          {slept && <Tile label="Sleep score" value={number(slept.sleepScore)}>{night(slept)}{slept.sleepSeconds && `, ${duration(slept.sleepSeconds)} asleep`}</Tile>}
+          {hrv && <Tile label="HRV" value={`${number(hrv.hrv)} ms`}>{night(hrv)}{hrv.hrvLow != null && `. Normal is ${number(hrv.hrvLow)} to ${number(hrv.hrvHigh)}`}</Tile>}
         </div>
       )}
       <div className="grid lg:grid-cols-2 gap-4">
