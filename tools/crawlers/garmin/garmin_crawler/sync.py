@@ -1,0 +1,279 @@
+"""One sync run. Every run does the same: fetch whatever is missing or may
+still change, newest first. The first run is simply the one where everything
+is missing, so it can be stopped at any point and the next run continues.
+"""
+
+import time
+from datetime import date, datetime, timedelta, timezone
+
+from . import kinds
+from .fetch import AuthRequired, FetchError, RateLimited
+from .payload import (activity_fingerprint, clean, fingerprint, is_empty, unpack, watch_worn)
+
+SETTLE = timedelta(days=3)      # watches sync late: a period may change until 3 days after it ends
+RECENT_DAYS = 7                 # handled first, so today's data never waits for old history
+BLOCK = 28
+FIRST_DAY = date(2006, 1, 1)
+MAX_ATTEMPTS = 5                # give up on an item after this many failed runs
+KIND_ERROR_LIMIT = 5            # failures in a row before a kind is skipped for this run
+OUTAGE_LIMIT = 10               # failures in a row, over all kinds, that mean Garmin is down
+EMPTY_BLOCKS_STOP = 13          # a year without steps, before the first activity: nothing older
+EMPTY_DAYS_STOP = 180           # days worn without e.g. HRV: the watch did not measure it yet
+
+
+class Outage(Exception):
+    pass
+
+
+class Sync:
+    def __init__(self, api, fetch, today=None, log=print, batch=25, max_hours=6):
+        self.api, self.fetch, self.log, self.batch = api, fetch, log, batch
+        self.today = today or date.today()
+        self.states, self.buffer, self.kind_errors = {}, [], {}
+        self.errors_in_row = 0
+        self.stats = {"stored": 0, "errors": 0, "files": 0}
+        self.run_id = None
+        self.deadline = time.monotonic() + max_hours * 3600
+
+    # ── run ──────────────────────────────────────────────────────────────
+    def run(self) -> str:
+        self.run_id = self.api.start_run()
+        status, message = "completed", None
+        try:
+            for phase in (self.recent_days, self.snapshots, self.activities, self.ranges, self.older_days):
+                self.phase = phase.__name__
+                self.log(f"Phase: {self.phase}")
+                self.progress()
+                phase()
+                self.flush()
+        except AuthRequired as e:
+            status, message = "auth_required", str(e)
+        except RateLimited as e:
+            status, message = "rate_limited", str(e)
+        except Outage as e:
+            status, message = "failed", str(e)
+        except Exception as e:
+            self.api.update_run(self.run_id, status="failed", message=type(e).__name__, stats=self.stats)
+            raise
+        self.flush()
+        self.api.update_run(self.run_id, status=status, message=message, stats=self.stats)
+        self.log(f"Run {status}: {self.stats}")
+        return status
+
+    def progress(self):
+        self.api.update_run(self.run_id, phase=self.phase, stats=self.stats)
+
+    # ── storing ──────────────────────────────────────────────────────────
+    def state(self, kind):
+        if kind not in self.states:
+            self.states[kind] = self.api.state(kind)
+        return self.states[kind]
+
+    def put(self, kind, key, day, status, payload=None, hash_=None, error=None):
+        self.buffer.append({"kind": kind, "key": key, "day": day, "status": status,
+                            "payload": payload, "hash": hash_, "error": error})
+        old = self.state(kind).get(key)
+        if status == "error":
+            self.stats["errors"] += 1
+            attempts = (old or {}).get("attempts", 0) + 1
+            self.state(kind)[key] = {**(old or {"status": "error", "hash": None}), "key": key, "attempts": attempts,
+                                     "fetchedAt": (old or {}).get("fetchedAt") or _now().isoformat()}
+        else:
+            self.stats["stored"] += 1
+            keep = old and old["status"] == "ok" and status == "empty"
+            self.state(kind)[key] = {"key": key, "status": "ok" if keep else status, "attempts": 0,
+                                     "hash": old["hash"] if keep else hash_, "fetchedAt": _now().isoformat()}
+        if len(self.buffer) >= self.batch:
+            self.flush()
+            self.progress()
+
+    def flush(self):
+        if self.buffer:
+            self.api.store(self.buffer)
+            self.buffer = []
+
+    def needed(self, kind, key, last_day=None):
+        """Missing, failed before, or fetched while the period could still change."""
+        have = self.state(kind).get(key)
+        if have is None:
+            return True
+        if have["attempts"]:
+            return have["attempts"] < MAX_ATTEMPTS
+        if last_day is None:
+            return False
+        settled = datetime.combine(last_day + SETTLE, datetime.min.time(), timezone.utc)
+        return datetime.fromisoformat(have["fetchedAt"].replace("Z", "+00:00")) < settled
+
+    def attempt(self, kind, key, day, call, *args):
+        """Fetch one thing. Returns (succeeded, payload); failures are recorded."""
+        if self.kind_errors.get(kind, 0) >= KIND_ERROR_LIMIT:
+            return False, None
+        try:
+            payload = self.fetch(call, *args)
+        except FetchError as e:
+            self.kind_errors[kind] = self.kind_errors.get(kind, 0) + 1
+            if self.kind_errors[kind] == KIND_ERROR_LIMIT:
+                self.log(f"Skipping '{kind}' for this run: {KIND_ERROR_LIMIT} failures in a row ({e})")
+            if not e.refused:
+                self.errors_in_row += 1
+                if self.errors_in_row >= OUTAGE_LIMIT:
+                    raise Outage("Garmin does not respond; trying again later") from e
+            self.put(kind, key, day, "error", error=str(e))
+            return False, None
+        self.errors_in_row = self.kind_errors[kind] = 0
+        return True, payload if isinstance(payload, bytes) else clean(payload)
+
+    def get(self, kind, key, day, call, *args, empty=is_empty):
+        ok, payload = self.attempt(kind, key, day, call, *args)
+        if ok:
+            self.put(kind, key, day, "empty" if empty(payload) else "ok", payload, fingerprint(payload))
+        return ok
+
+    # ── phases ───────────────────────────────────────────────────────────
+    def recent_days(self):
+        for n in range(RECENT_DAYS):
+            self.one_day(self.today - timedelta(days=n), kinds.DAILY)
+
+    def snapshots(self):
+        key = self.today.isoformat()
+        for kind, call in kinds.SNAPSHOTS.items():
+            ok, payload = self.attempt(kind, key, key, call)
+            if not ok or is_empty(payload):
+                continue
+            stored = [r for r in self.state(kind).values() if r["status"] == "ok"]
+            latest = max(stored, key=lambda r: r["key"], default=None)
+            if latest is None or latest["hash"] != fingerprint(payload):
+                self.put(kind, key, key, "ok", payload, fingerprint(payload))
+
+    def activities(self):
+        start, size = 0, 100
+        while True:
+            page = self.fetch(lambda g, s: g.get_activities(s, size), start) or []
+            for activity in page:
+                self.one_activity(clean(activity))
+            start += len(page)
+            self.log(f"Activities checked: {start}")
+            if len(page) < size:
+                return
+
+    def one_activity(self, activity):
+        key = str(activity["activityId"])
+        day = (activity.get("startTimeLocal") or "")[:10] or None
+        hash_ = activity_fingerprint(activity)
+        have = self.state(kinds.ACTIVITY).get(key)
+        changed = have is None or have["hash"] != hash_
+        children = self.activity_parts(key, day, refresh=changed)
+        for child in children:   # the legs of a multisport activity
+            self.activity_parts(str(child), day, refresh=changed)
+        if changed:
+            self.put(kinds.ACTIVITY, key, day, "ok", activity, hash_)
+
+    def activity_parts(self, key, day, refresh):
+        children = []
+        for kind, call in kinds.ACTIVITY_DETAILS.items():
+            if not (refresh or self.needed(kind, key)):
+                continue
+            ok, payload = self.attempt(kind, key, day, call, key)
+            if ok:
+                self.put(kind, key, day, "empty" if is_empty(payload) else "ok", payload, fingerprint(payload))
+                if kind == "activity_detail" and isinstance(payload, dict):
+                    children = (payload.get("metadataDTO") or {}).get("childIds") or []
+        if self.needed(kinds.ACTIVITY_FILE, key):   # the recording itself never changes
+            self.activity_file(key, day)
+        return children
+
+    def activity_file(self, key, day):
+        kind = kinds.ACTIVITY_FILE
+        ok, data = self.attempt(kind, key, day, lambda g, i: g.download_activity(
+            i, g.ActivityDownloadFormat.ORIGINAL), key)
+        if not ok:
+            return
+        if not data:   # entered by hand: there is no recording
+            self.put(kind, key, day, "empty")
+            return
+        content, ext = unpack(data)
+        self.api.store_file(kind, key, ext, day, content)
+        self.state(kind)[key] = {"key": key, "status": "ok", "attempts": 0, "hash": None,
+                                 "fetchedAt": _now().isoformat()}
+        self.stats["files"] += 1
+
+    def ranges(self):
+        """Walk back in blocks of 28 days until there is nothing older."""
+        current = self.today.toordinal() // BLOCK
+        for block in range(current + 1, current + 4):
+            self.one_block(block, kinds.FUTURE_RANGES)
+        oldest_activity = self.oldest_activity_day()
+        empty_blocks, block = 0, current
+        self.first_day = oldest_activity
+        while True:
+            start = date.fromordinal(block * BLOCK)
+            if start < FIRST_DAY or (empty_blocks >= EMPTY_BLOCKS_STOP and start < oldest_activity):
+                return
+            self.one_block(block, kinds.RANGES)
+            steps = self.state("daily_steps").get(start.isoformat())
+            if steps and steps["status"] == "empty":
+                empty_blocks += 1
+            else:
+                empty_blocks = 0
+                self.first_day = min(self.first_day, start)
+            block -= 1
+
+    def one_block(self, block, names):
+        start = date.fromordinal(block * BLOCK)
+        last = start + timedelta(days=BLOCK - 1)
+        for kind in names:
+            if self.needed(kind, start.isoformat(), last):
+                end = last if kind in kinds.FUTURE_RANGES else min(last, self.today)
+                self.get(kind, start.isoformat(), start.isoformat(), kinds.RANGES[kind],
+                         start.isoformat(), end.isoformat(),
+                         empty=no_steps if kind == "daily_steps" else is_empty)
+
+    def oldest_activity_day(self):
+        self.flush()
+        days = [r["firstDay"] for r in self.api.status()["kinds"]
+                if r["kind"] == kinds.ACTIVITY and r["firstDay"]]
+        return date.fromisoformat(min(days)) if days else self.today
+
+    def older_days(self):
+        active, empty_days = dict(kinds.DAILY), dict.fromkeys(kinds.DAILY, 0)
+        day = self.today - timedelta(days=RECENT_DAYS)
+        while day >= self.first_day:
+            if time.monotonic() > self.deadline:   # let a new run pick up today's data first
+                self.log(f"Pausing history at {day}; the next run continues")
+                return
+            if self.one_day(day, active):
+                for kind in [k for k in active if k != kinds.DAY_SUMMARY]:
+                    have = self.state(kind).get(day.isoformat())
+                    if have and have["status"] == "empty":
+                        empty_days[kind] += 1
+                    elif have and have["status"] == "ok":
+                        empty_days[kind] = 0
+                    if empty_days[kind] >= EMPTY_DAYS_STOP:
+                        self.log(f"No '{kind}' for {EMPTY_DAYS_STOP} worn days; not looking before {day}")
+                        del active[kind]
+            if day.day == 1:
+                self.log(f"Days done back to {day}")
+            day -= timedelta(days=1)
+
+    def one_day(self, day, active) -> bool:
+        """Returns whether the watch was worn."""
+        key = day.isoformat()
+        if self.needed(kinds.DAY_SUMMARY, key, day):
+            self.get(kinds.DAY_SUMMARY, key, key, kinds.DAILY[kinds.DAY_SUMMARY], key,
+                     empty=lambda p: not watch_worn(p))
+        if (self.state(kinds.DAY_SUMMARY).get(key) or {}).get("status") == "empty":
+            return False
+        for kind, call in active.items():
+            if kind != kinds.DAY_SUMMARY and self.needed(kind, key, day):
+                self.get(kind, key, key, call, key)
+        return True
+
+
+def no_steps(payload):
+    if payload and not isinstance(payload, list):
+        return False
+    return not any((d.get("totalSteps") or 0) > 0 for d in payload or [])
+
+
+def _now():
+    return datetime.now(timezone.utc)

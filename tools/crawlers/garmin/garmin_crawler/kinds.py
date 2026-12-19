@@ -1,0 +1,103 @@
+"""What is fetched from Garmin. To add a data type, add a line here.
+
+Each entry maps a kind (the name used in the database) to a call on the
+garminconnect client. Nothing here writes to Garmin.
+"""
+
+# Current state of the account. Stored again only on days it changed, which
+# builds up a history of things like FTP and personal records.
+SNAPSHOTS = {
+    "user_profile": lambda g: g.get_user_profile(),
+    "user_settings": lambda g: g.get_userprofile_settings(),
+    "personal_information": lambda g: g.get_personal_information(),
+    "current_biometrics": lambda g: g.get_current_biometrics(),
+    "heart_rate_zones": lambda g: g.get_heart_rate_zones(),
+    "power_zones": lambda g: g.get_power_zones(),
+    "cycling_ftp": lambda g: g.get_cycling_ftp(),
+    "lactate_threshold": lambda g: g.get_lactate_threshold(),
+    "race_predictions_latest": lambda g: g.get_race_predictions(),
+    "personal_records": lambda g: g.get_personal_record(),
+    "lifetime_totals": lambda g: g.get_lifetime_totals(),
+    "goals": lambda g: g.get_goals(),
+    "earned_badges": lambda g: g.get_earned_badges(),
+    "devices": lambda g: g.get_devices(),
+    "historical_devices": lambda g: g.get_historical_devices(),
+    "sensors": lambda g: g.get_sensors(),
+    "gear": lambda g: g.get_gear_list(limit=100),
+    "workouts": lambda g: _all_pages(g.get_workouts),
+    "training_plans": lambda g: g.get_training_plans(limit=50),
+    "courses": lambda g: g.get_courses(),
+    "primary_event": lambda g: g.get_primary_event(),
+    "ecg": lambda g: g.get_ecg_list(page_size=100),
+}
+
+# Fetched per block of 28 days, the longest range every endpoint accepts.
+RANGES = {
+    "daily_steps": lambda g, a, b: g.get_daily_steps(a, b),
+    "weigh_ins": lambda g, a, b: g.get_weigh_ins(a, b),
+    "blood_pressure": lambda g, a, b: g.get_blood_pressure(a, b),
+    "body_battery": lambda g, a, b: g.get_body_battery(a, b),
+    "training_readiness": lambda g, a, b: g.get_training_readiness_range(a, b),
+    "max_metrics": lambda g, a, b: g.get_max_metrics_range(a, b),
+    "endurance_score": lambda g, a, b: g.get_endurance_score(a, b, "daily"),
+    "hill_score": lambda g, a, b: g.get_hill_score(a, b),
+    "race_predictions": lambda g, a, b: g.get_race_predictions(a, b, "daily"),
+    "cycling_ftp_history": lambda g, a, b: g.get_functional_threshold_power_range(a, b, sport="CYCLING"),
+    "running_ftp_history": lambda g, a, b: g.get_functional_threshold_power_range(a, b, sport="RUNNING"),
+    "lactate_threshold_history": lambda g, a, b: g.get_lactate_threshold(latest=False, start_date=a, end_date=b),
+    "cycling_ability": lambda g, a, b: g.get_cycling_ability_range(a, b),
+    "cycling_power_curve": lambda g, a, b: g.get_power_curve(a, b),
+    "fitness_age": lambda g, a, b: g.get_fitness_age_daily(a, b),
+    "health_status": lambda g, a, b: g.get_health_status_range(a, b),
+    "heat_altitude_acclimation": lambda g, a, b: g.get_heat_altitude_acclimation_range(a, b),
+    "hydration": lambda g, a, b: g.get_daily_hydration_stats(a, b),
+    "calendar_events": lambda g, a, b: g.get_calendar_events(a, b),
+    "scheduled_workouts": lambda g, a, b: g.get_scheduled_workouts_by_period(a, b),
+}
+# Also fetched for the weeks ahead: what is planned.
+FUTURE_RANGES = ("calendar_events", "scheduled_workouts")
+
+# Fetched per day. The summary comes first: if it shows the watch was not worn,
+# the others are skipped for that day.
+DAY_SUMMARY = "daily_summary"
+DAILY = {
+    DAY_SUMMARY: lambda g, d: g.get_user_summary(d),
+    "sleep": lambda g, d: g.get_sleep_data(d),
+    "hrv": lambda g, d: g.get_hrv_data(d),
+    "heart_rates": lambda g, d: g.get_heart_rates(d),
+    "stress": lambda g, d: g.get_all_day_stress(d),
+    "body_battery_events": lambda g, d: g.get_body_battery_events(d),
+    "respiration": lambda g, d: g.get_respiration_data(d),
+    "spo2": lambda g, d: g.get_spo2_data(d),
+    "steps": lambda g, d: g.get_steps_data(d),
+    "floors": lambda g, d: g.get_floors(d),
+    "intensity_minutes": lambda g, d: g.get_intensity_minutes_data(d),
+    "training_status": lambda g, d: g.get_training_status(d),
+    "all_day_events": lambda g, d: g.get_all_day_events(d),
+    "lifestyle_logging": lambda g, d: g.get_lifestyle_logging_data(d),
+}
+
+# Fetched per activity, next to the original file. ACTIVITY itself is the entry
+# from the activity list and is stored last: it marks the activity as complete.
+ACTIVITY = "activity"
+ACTIVITY_FILE = "activity_file"
+ACTIVITY_DETAILS = {
+    "activity_detail": lambda g, i: g.get_activity(i),
+    "activity_splits": lambda g, i: g.get_activity_splits(i),
+    "activity_typed_splits": lambda g, i: g.get_activity_typed_splits(i),
+    "activity_split_summaries": lambda g, i: g.get_activity_split_summaries(i),
+    "activity_hr_zones": lambda g, i: g.get_activity_hr_in_timezones(i),
+    "activity_power_zones": lambda g, i: g.get_activity_power_in_timezones(i),
+    "activity_weather": lambda g, i: g.get_activity_weather(i),
+    "activity_exercise_sets": lambda g, i: g.get_activity_exercise_sets(i),
+    "activity_gear": lambda g, i: g.get_activity_gear(i),
+}
+
+
+def _all_pages(call, size=100):
+    items = []
+    while True:
+        page = call(start=len(items), limit=size) or []
+        items += page
+        if len(page) < size:
+            return items

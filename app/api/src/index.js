@@ -1,0 +1,9 @@
+import { createApp } from './app.js';
+import { runMigrations } from './db/migrate.js';
+import { closePool } from './db/connection.js';
+
+await runMigrations();
+const server = createApp().listen(process.env.PORT || 3001, () => console.log('API ready'));
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => server.close(() => closePool().finally(() => process.exit(0))));
+}

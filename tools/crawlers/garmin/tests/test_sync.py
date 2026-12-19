@@ -1,0 +1,192 @@
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+import pytest
+from garminconnect import Garmin
+
+sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parent.parent)]
+import fakes  # noqa: E402
+from fakes import TODAY, FakeGarmin, MemoryApi  # noqa: E402
+from garmin_crawler import kinds, payload  # noqa: E402
+from garmin_crawler.fetch import Fetcher  # noqa: E402
+from garmin_crawler.sync import Sync  # noqa: E402
+
+
+def run(garmin, api, today=TODAY, **kw):
+    waits = []
+    sync = Sync(api, Fetcher(garmin, 0, sleep=waits.append, log=lambda m: None), today=today, log=lambda m: None, **kw)
+    return sync.run(), waits
+
+
+def settle(api):
+    """Pretend everything was fetched long after the period ended."""
+    for r in api.rows.values():
+        r["fetchedAt"] = datetime(2030, 1, 1, tzinfo=timezone.utc).isoformat()
+
+
+# ── every call exists in the real library and accepts our arguments ──────
+def real_client():
+    g = Garmin()
+    g.display_name = "someone"
+    g.connectapi = mock.Mock(return_value=[])
+    g.download = mock.Mock(return_value=b"")
+    return g
+
+
+@pytest.mark.parametrize("kind", kinds.SNAPSHOTS)
+def test_snapshot_calls_exist(kind):
+    g = real_client()
+    kinds.SNAPSHOTS[kind](g)
+    assert g.connectapi.called
+
+
+@pytest.mark.parametrize("kind", kinds.RANGES)
+def test_range_calls_exist(kind):
+    g = real_client()
+    kinds.RANGES[kind](g, "2026-01-01", "2026-01-28")
+    assert g.connectapi.called
+
+
+@pytest.mark.parametrize("kind", kinds.DAILY)
+def test_daily_calls_exist(kind):
+    g = real_client()
+    g.connectapi.return_value = {"a": 1}
+    kinds.DAILY[kind](g, "2026-01-01")
+    assert g.connectapi.called
+
+
+@pytest.mark.parametrize("kind", kinds.ACTIVITY_DETAILS)
+def test_activity_calls_exist(kind):
+    g = real_client()
+    kinds.ACTIVITY_DETAILS[kind](g, "123")
+    assert g.connectapi.called
+
+
+# ── syncing ──────────────────────────────────────────────────────────────
+def test_first_run_goes_back_to_the_first_day():
+    g, api = FakeGarmin(days=40), MemoryApi()
+    assert run(g, api)[0] == "completed"
+    days = [k[1] for k, r in api.rows.items() if k[0] == "sleep" and r["status"] == "ok"]
+    assert len(days) == 40 and min(days) == g.first.isoformat()
+    assert set(api.files) == {"1000.fit", "1001.fit", "1002.fit"}
+    assert api.files["1000.fit"] == fakes.FIT
+    assert all("\x00" not in str(r["payload"]) for r in api.rows.values())
+
+
+def test_settled_data_is_not_fetched_again():
+    g, api = FakeGarmin(), MemoryApi()
+    run(g, api)
+    settle(api)
+    g.calls.clear()
+    run(g, api)
+    assert g.count("get_sleep_data") == g.count("get_activity") == g.count("download_activity") == 0
+
+
+def test_recent_days_are_refreshed():
+    g, api = FakeGarmin(), MemoryApi()
+    api.now = datetime.combine(TODAY, datetime.min.time(), timezone.utc).isoformat()
+    run(g, api)
+    g.calls.clear()
+    run(g, api)
+    fetched = {c[1][0] for c in g.calls if c[0] == "get_sleep_data"}
+    assert TODAY.isoformat() in fetched and (TODAY - timedelta(days=10)).isoformat() not in fetched
+
+
+def test_interrupted_run_continues():
+    g, api = FakeGarmin(), MemoryApi()
+    g.fail["get_activity_splits"] = fakes.rate_error
+    status, waits = run(g, api)
+    assert status == "rate_limited" and 1800 in waits
+    assert ("activity", "1000") not in api.rows      # not marked complete
+    assert ("sleep", TODAY.isoformat()) in api.rows  # what we had is kept
+    g.fail.clear()
+    assert run(g, api)[0] == "completed"
+    assert ("activity", "1000") in api.rows and ("activity_splits", "1000") in api.rows
+
+
+def test_changed_activity_is_fetched_again_but_not_its_recording():
+    g, api = FakeGarmin(), MemoryApi()
+    run(g, api)
+    settle(api)
+    g.activities[1]["activityName"] = "Renamed"
+    g.activities[2]["ownerProfileImageUrl"] = "new link"
+    g.calls.clear()
+    run(g, api)
+    assert [c[1] for c in g.calls if c[0] == "get_activity"] == [("1001",)]
+    assert g.count("download_activity") == 0
+
+
+def test_multisport_legs_are_fetched():
+    g, api = FakeGarmin(activities=1), MemoryApi()
+    g._get_activity = lambda i: {"metadataDTO": {"childIds": [77]} if i == "1000" else {}, "x": 1}
+    with mock.patch.object(fakes, "SPECIAL", fakes.SPECIAL | {"get_activity"}):
+        run(g, api)
+    assert "77.fit" in api.files and ("activity_detail", "77") in api.rows
+
+
+def test_expired_session_stops_the_run():
+    g, api = FakeGarmin(), MemoryApi()
+    g.fail["get_sleep_data"] = fakes.auth_error
+    assert run(g, api)[0] == "auth_required"
+    assert len(g.calls) == 2 and api.runs[0]["status"] == "auth_required"
+
+
+def test_refused_kind_is_skipped_and_the_rest_goes_on():
+    g, api = FakeGarmin(), MemoryApi()
+    g.fail["get_spo2_data"] = fakes.refused_error
+    assert run(g, api)[0] == "completed"
+    assert g.count("get_spo2_data") == 5 and g.count("get_sleep_data") == 40
+
+
+def test_outage_stops_instead_of_marking_everything_failed():
+    g, api = FakeGarmin(), MemoryApi()
+    for name in ("get_sleep_data", "get_hrv_data", "get_heart_rates", "get_all_day_stress", "get_body_battery_events",
+                 "get_respiration_data", "get_spo2_data", "get_steps_data", "get_floors", "get_intensity_minutes_data",
+                 "get_training_status", "get_all_day_events", "get_lifestyle_logging_data"):
+        g.fail[name] = fakes.outage_error
+    assert run(g, api)[0] == "failed"
+    assert len(g.calls) < 15
+
+
+def test_failed_refresh_keeps_existing_data():
+    g, api = FakeGarmin(), MemoryApi()
+    api.now = datetime.combine(TODAY, datetime.min.time(), timezone.utc).isoformat()
+    run(g, api)
+    g.fail["get_sleep_data"] = fakes.refused_error
+    run(g, api)
+    assert api.rows[("sleep", TODAY.isoformat())]["status"] == "ok"
+
+
+def test_kind_the_old_watch_lacked_is_not_searched_forever():
+    g, api = FakeGarmin(days=500, hrv_days=30, activities=0), MemoryApi()
+    run(g, api)
+    assert 180 < g.count("get_hrv_data") < 230 and g.count("get_sleep_data") == 500
+
+
+def test_history_pauses_at_the_time_limit():
+    g, api = FakeGarmin(), MemoryApi()
+    assert run(g, api, max_hours=0)[0] == "completed"
+    assert g.count("get_sleep_data") == 7
+    run(g, api)
+    assert ("sleep", g.first.isoformat()) in api.rows
+
+
+def test_snapshot_is_stored_again_only_when_it_changed():
+    g, api = FakeGarmin(), MemoryApi()
+    run(g, api)
+    run(g, api, today=TODAY + timedelta(days=1))
+    assert len(api.state("cycling_ftp")) == 1
+    g._get_cycling_ftp = lambda: {"functionalThresholdPower": 260}
+    with mock.patch.object(fakes, "SPECIAL", fakes.SPECIAL | {"get_cycling_ftp"}):
+        run(g, api, today=TODAY + timedelta(days=2))
+    assert len(api.state("cycling_ftp")) == 2
+
+
+def test_helpers():
+    assert payload.unpack(fakes.zipped("a.fit")) == (fakes.FIT, "fit")
+    assert payload.unpack(fakes.zipped("a.fit", "b.fit"))[1] == "zip"
+    assert payload.is_empty({"userProfilePK": 1, "calendarDate": "2026-01-01", "values": []})
+    assert not payload.is_empty({"calendarDate": "2026-01-01", "lowest": 0})
+    assert not payload.watch_worn({"dailyStepGoal": 8000, "totalSteps": 0})
