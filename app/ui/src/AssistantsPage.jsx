@@ -12,7 +12,7 @@ export default function AssistantsPage({ auth }) {
       <h1 className="text-2xl font-bold">AI assistants</h1>
       <Card className="p-5 text-sm">
         <h2 className="font-semibold flex items-center gap-2 text-base">MCP server <Badge tone={data.enabled ? 'success' : 'neutral'}>{data.enabled ? 'On' : 'Off'}</Badge></h2>
-        <p className="mt-2">Lets Claude or ChatGPT read your training data, so you can ask questions about it. They can only read, and every call is listed below.</p>
+        <p className="mt-2">Lets Claude or ChatGPT read your training data, so you can ask questions about it. They can also save what you tell them as notes. They cannot change measured data or delete anything, and every call is listed below.</p>
         <p className="mt-2 text-text-muted">What an assistant reads is sent to its supplier. GPS coordinates, personal details and device numbers are left out.</p>
         {data.enabled && (
           <dl className="mt-3 grid sm:grid-cols-[10rem_1fr] gap-x-4 gap-y-1">

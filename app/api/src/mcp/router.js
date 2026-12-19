@@ -16,17 +16,20 @@ async function record(call) {
   }
 }
 
+// Who wrote a note, as far as the client tells us.
+const assistant = (client) => (/openai|chatgpt/i.test(client) ? 'ChatGPT' : /claude|anthropic/i.test(client) ? 'Claude' : 'AI assistant');
+
 export function createServer({ user, client, log = record }) {
   const server = new McpServer({ name: 'ai-coach', title: 'AI Coach', version: '0.1.0' }, { instructions: INSTRUCTIONS });
   for (const tool of TOOLS) {
     server.registerTool(tool.name, {
       title: tool.title, description: tool.description, inputSchema: tool.input,
-      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: !tool.writes, destructiveHint: false, openWorldHint: false },
     }, async (args) => {
       const started = Date.now();
-      const done = (ok) => log({ user: user?.name, client, tool: tool.name, args, ok, ms: Date.now() - started });
+      const done = (ok) => log({ user: user?.name, client, tool: tool.name, args: tool.logged?.(args) ?? args, ok, ms: Date.now() - started });
       try {
-        const result = await tool.run(args);
+        const result = await tool.run(args, { by: assistant(client) });
         await done(true);
         return { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };
       } catch (err) {

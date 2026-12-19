@@ -52,7 +52,8 @@ both settings below are in `.env`, and it needs sign-in. The **AI assistants** p
 | `MCP_OIDC_ISSUER` | The issuer of a second client at your provider, for Authentik `https://<address>/application/o/<slug>/` |
 | `MCP_OIDC_CLIENT_ID` | The ID of that client. Not the same one as the GUI uses |
 
-Read-only. GPS coordinates, personal details and device numbers are left out (`app/api/src/mcp/private.js`); the rest of what
+Assistants can read the data and save notes: how you feel, why training went differently, and when to ask again. They
+cannot change measured data or delete anything. Notes are in the `"Notes"` table. GPS coordinates, personal details and device numbers are left out (`app/api/src/mcp/private.js`); the rest of what
 an assistant reads goes to its supplier. `OIDC_REQUIRED_GROUP` applies here too.
 
 ## Good to know

@@ -6,12 +6,14 @@ import CrawlersPage from './CrawlersPage.jsx';
 import DashboardPage from './DashboardPage.jsx';
 import { AuthPage, SignIn } from './Auth.jsx';
 import { ActivitiesPage, DailyPage } from './DataPages.jsx';
+import NotesPage from './NotesPage.jsx';
 import { Notice } from './ui.jsx';
 import './index.css';
 
 const PAGES = {
   dashboard: ['Dashboard', DashboardPage],
   activities: ['Activities', ActivitiesPage],
+  notes: ['Notes', NotesPage],
   daily: ['Daily values', DailyPage],
   crawlers: ['Crawlers', CrawlersPage],
   assistants: ['AI assistants', AssistantsPage],

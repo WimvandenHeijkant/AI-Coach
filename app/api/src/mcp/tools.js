@@ -1,17 +1,22 @@
-// What an AI assistant can ask. Every tool only reads.
-// A tool is { name, title, description, input (zod), run(args) -> object }.
+// What an AI assistant can do: read everything, and write notes. Nothing here changes measured data.
+// A tool is { name, title, description, input (zod), run(args, { by }) -> object }, with for one that
+// writes: writes: true, and logged(args): what may go in the log, without the text of the note.
 import { z } from 'zod';
 import { addDays, loadPlan, loadTrends, today } from '../training.js';
 import * as db from '../db/connection.js';
+import { addNote, newNote, notesBetween, noteUpdate, openNotes, updateNote } from '../notes.js';
 import { sportGroup } from '../planning.js';
 import { HIDDEN_KINDS, shorten, withoutPrivate } from './private.js';
 
 const MAX_CHARS = 60_000;   // about 15,000 tokens: more only crowds the conversation
 
-export const INSTRUCTIONS = `AI Coach holds the training and health data of one person, the user: activities, planned workouts from TrainingPeaks, sleep, heart rate variability, resting heart rate, stress and more, copied from Garmin. Everything here is read-only.
-- Start with get_overview: it gives today's date, the current state and how far back the data goes.
+export const INSTRUCTIONS = `AI Coach holds the training and health data of one person, the user: activities, planned workouts from TrainingPeaks, sleep, heart rate variability, resting heart rate, stress and more, copied from Garmin, and the user's own notes. Measured data is read-only; notes you can add and update.
+- Start with get_overview: it gives today's date, the current state, the notes that matter now and how far back the data goes.
+- If get_overview has followUpsDue, ask about them early in the conversation, kindly and one at a time, for example whether the user feels better. Then record the answer with update_note: close it when it is over (with toDay), or set a new followUpOn when it is not.
+- When the user tells you how they feel or why training went differently (illness, injury, stress, sleep, travel, how a session felt), save it with add_note and tell them in one line what you saved. Save what they said, not your conclusions. If something is unfinished, set followUpOn. Check the notes first: add to an existing one with update_note rather than making a second about the same thing.
+- Take notes into account when you judge training: missed sessions during illness are not a lack of discipline, and after illness building up gently comes before catching up.
 - The history is still being copied, newest first. Before "activitiesFrom" data is missing, which is not the same as no training. Say so when it matters.
-- Planned versus done: "missed" means no activity was found for it. The user may have done it on another day without starting the workout on the watch, so ask before drawing conclusions. "extra" means done without a plan, "unknown" means not copied yet.
+- Planned versus done: "missed" means no activity was found for it. The user may have done it on another day without starting the workout on the watch, so look at the notes and ask before drawing conclusions. "extra" means done without a plan, "unknown" means not copied yet.
 - Days are the user's local days, weeks start on Monday. Units are in the field names.
 - Answer in the user's language. This is training data, not a diagnosis: for complaints or odd values, point to a doctor.`;
 
@@ -53,6 +58,8 @@ const planEntry = (e) => tidy({
   activities: e.activities.length ? e.activities.map((a) => tidy({ id: a.id, name: a.name, type: a.type, minutes: minutes(a.seconds),
     distanceKm: a.km ? round(a.km, 2) : null, averageHeartRateBpm: a.heartRate, trainingLoad: round(a.load, 0) })) : null,
 });
+const noteEntry = (n) => tidy({ id: n.id, kind: n.kind, text: n.text, fromDay: n.fromDay, toDay: n.toDay, score: n.score, activityId: n.activityId,
+  status: n.status, followUpOn: n.followUpOn, followUpQuestion: n.followUpQuestion, answers: n.updates.filter((u) => u.text).map((u) => ({ day: u.at.slice(0, 10), text: u.text })) });
 const monday = (d) => addDays(d, -((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7));
 
 // Averages the points of a chart down to at most `most` rows.
@@ -78,13 +85,14 @@ export const TOOLS = [
     input: {},
     async run() {
       const now = today(), weekAgo = addDays(now, -6), before = addDays(now, -34);
-      const [plan, daily, coverage, sync, latest] = await Promise.all([
+      const [plan, daily, coverage, sync, latest, notes, open] = await Promise.all([
         loadPlan(before, addDays(now, 21)),
         db.query(`${DAILY} WHERE day >= $1 ORDER BY "DailyValues".day`, [before]),
         db.queryOne(`SELECT (SELECT count(*)::int FROM "Activities") AS activities, (SELECT min(day)::text FROM "Activities") AS "activitiesFrom",
                             (SELECT min(day)::text FROM "DailyValues") AS "dailyValuesFrom"`),
         db.queryOne('SELECT status, "startedAt", "finishedAt" FROM "SyncRuns" ORDER BY id DESC LIMIT 1'),
         db.queryOne(`SELECT max("fetchedAt") AS at FROM "RawRecords" WHERE status = 'ok'`),
+        notesBetween(before, addDays(now, 21), 30), openNotes(),
       ]);
       const average = (rows) => Object.fromEntries(['sleepHours', 'sleepScore', 'hrvMs', 'restingHeartRateBpm', 'averageStress'].map((k) => {
         const values = rows.map((r) => r[k]).filter((v) => v != null);
@@ -93,7 +101,8 @@ export const TOOLS = [
       const between = (from, to) => plan.entries.filter((e) => e.day >= from && e.day <= to);
       const recent = daily.rows.filter((r) => r.day >= weekAgo), earlier = daily.rows.filter((r) => r.day < weekAgo);
       return {
-        today: now, coverage: { ...coverage, note: 'Days before these dates may still be copied.' },
+        today: now, followUpsDue: open.filter((n) => n.followUpOn <= now).map(noteEntry), recentNotes: notes.map(noteEntry),
+        coverage: { ...coverage, note: 'Days before these dates may still be copied.' },
         lastSync: { status: sync?.status ?? 'never', startedAt: sync?.startedAt ?? null, latestDataAt: latest?.at ?? null },
         last7Days: { training: totals(between(weekAgo, now).filter((e) => e.status !== 'planned')), averages: { days: recent.length, ...average(recent) } },
         fourWeeksBefore: { training: totals(between(before, addDays(weekAgo, -1))), averages: { days: earlier.length, ...average(earlier) } },
@@ -109,7 +118,8 @@ export const TOOLS = [
     async run(args) {
       checkRange(args, 100);
       const { entries, syncedFrom, calendarFrom } = await loadPlan(args.from, args.to);
-      return { ...args, activitiesFrom: syncedFrom, missedWorkoutsKnownFrom: calendarFrom, totals: totals(entries), entries: entries.map(planEntry) };
+      return { ...args, activitiesFrom: syncedFrom, missedWorkoutsKnownFrom: calendarFrom, totals: totals(entries),
+        notes: (await notesBetween(args.from, args.to)).map(noteEntry), entries: entries.map(planEntry) };
     },
   },
   {
@@ -122,6 +132,7 @@ export const TOOLS = [
       const periods = Map.groupBy(entries, (e) => (args.per === 'week' ? monday(e.day) : `${e.day.slice(0, 7)}-01`));
       return {
         ...args, activitiesFrom: syncedFrom, missedWorkoutsKnownFrom: calendarFrom, totals: totals(entries),
+        notes: (await notesBetween(args.from, args.to)).map(noteEntry),
         periods: [...periods].map(([start, list]) => ({ start, ...totals(list),
           sports: Object.fromEntries([...Map.groupBy(list, (e) => e.sport)].map(([sport, part]) => [sport, {
             activities: sum(part, (e) => e.activities.length), minutes: minutes(sum(part.flatMap((e) => e.activities), (a) => a.seconds)),
@@ -193,6 +204,24 @@ export const TOOLS = [
         runs: runs.map((r) => tidy({ id: r.id, day: r.day, distanceKm: round(r.km), minutes: minutes(r.seconds), averageHeartRateBpm: r.heartRate, easy: r.easy,
           efficiency: round(r.efficiency, 3), cadenceSpm: round(r.cadence, 0), groundContactMs: round(r.groundContact, 0) })) };
     },
+  },
+  {
+    name: 'list_notes', title: 'Notes',
+    description: 'What the user told about feelings, illness, injuries, reasons and goals, newest first, with later answers. Without days: all of them, at most 100.',
+    input: { from: day.optional(), to: day.optional() },
+    run: async ({ from = '0001-01-01', to = '9999-12-31' }) => ({ notes: (await notesBetween(from, to)).map(noteEntry) }),
+  },
+  {
+    name: 'add_note', title: 'Save a note', writes: true,
+    description: 'Saves something the user told you about how they feel, their health, a session or why training went differently. Set followUpOn for anything that is not over yet, so it is asked again. Not for your own advice or conclusions.',
+    input: newNote, logged: ({ kind, fromDay, toDay, followUpOn }) => ({ kind, fromDay, toDay, followUpOn }),
+    run: async (args, { by }) => ({ saved: noteEntry(await addNote(args, by)) }),
+  },
+  {
+    name: 'update_note', title: 'Update a note', writes: true,
+    description: 'Adds what the user says now to an existing note, corrects it, closes it when it is over, or sets the next day to ask. Notes can only be deleted by the user, on the Notes page of AI Coach.',
+    input: noteUpdate, logged: ({ id, close, toDay, followUpOn }) => ({ id, close, toDay, followUpOn }),
+    run: async (args, { by }) => ({ saved: noteEntry(await updateNote(args, by)) }),
   },
   {
     name: 'list_data_types', title: 'Everything that is stored',
