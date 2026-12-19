@@ -7,7 +7,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 
 from . import kinds
-from .fetch import AuthRequired, FetchError, RateLimited
+from .fetch import AuthRequired, FetchError, RateLimited, Stopped
 from .payload import (activity_fingerprint, clean, fingerprint, is_empty, unpack, watch_worn)
 
 SETTLE = timedelta(days=3)      # watches sync late: a period may change until 3 days after it ends
@@ -26,13 +26,17 @@ class Outage(Exception):
 
 
 class Sync:
-    def __init__(self, api, fetch, today=None, log=print, batch=25, max_hours=6):
+    def __init__(self, api, fetch, today=None, log=print, batch=25, max_hours=6,
+                 off=(), history_from=None):
         self.api, self.fetch, self.log, self.batch = api, fetch, log, batch
         self.today = today or date.today()
         self.states, self.buffer, self.kind_errors = {}, [], {}
         self.errors_in_row = 0
         self.stats = {"stored": 0, "errors": 0, "files": 0}
         self.run_id = None
+        self.off = set(off)                 # kinds switched off in the GUI
+        self.oldest = max(FIRST_DAY, history_from or FIRST_DAY)
+        self.checked_at = time.monotonic()
         self.deadline = time.monotonic() + max_hours * 3600
 
     # ── run ──────────────────────────────────────────────────────────────
@@ -50,6 +54,8 @@ class Sync:
             status, message = "auth_required", str(e)
         except RateLimited as e:
             status, message = "rate_limited", str(e)
+        except Stopped:
+            status = "stopped"
         except Outage as e:
             status, message = "failed", str(e)
         except Exception as e:
@@ -61,7 +67,20 @@ class Sync:
         return status
 
     def progress(self):
-        self.api.update_run(self.run_id, phase=self.phase, stats=self.stats)
+        self.checked_at = time.monotonic()
+        if self.api.update_run(self.run_id, phase=self.phase, stats=self.stats).get("stopRequested"):
+            raise Stopped
+
+    def wait(self, seconds):
+        """Sleep, while still reporting progress and noticing a stop request."""
+        until = time.monotonic() + seconds
+        while True:
+            if self.run_id and time.monotonic() - self.checked_at > 5:
+                self.progress()
+            left = until - time.monotonic()
+            if left <= 0:
+                return
+            time.sleep(min(left, 5))
 
     # ── storing ──────────────────────────────────────────────────────────
     def state(self, kind):
@@ -130,13 +149,16 @@ class Sync:
         return ok
 
     # ── phases ───────────────────────────────────────────────────────────
+    def wanted(self, names):
+        return {k: v for k, v in names.items() if k not in self.off}
+
     def recent_days(self):
         for n in range(RECENT_DAYS):
-            self.one_day(self.today - timedelta(days=n), kinds.DAILY)
+            self.one_day(self.today - timedelta(days=n), self.wanted(kinds.DAILY))
 
     def snapshots(self):
         key = self.today.isoformat()
-        for kind, call in kinds.SNAPSHOTS.items():
+        for kind, call in self.wanted(kinds.SNAPSHOTS).items():
             ok, payload = self.attempt(kind, key, key, call)
             if not ok or is_empty(payload):
                 continue
@@ -146,12 +168,16 @@ class Sync:
                 self.put(kind, key, key, "ok", payload, fingerprint(payload))
 
     def activities(self):
+        if kinds.ACTIVITY in self.off:
+            return
         start, size = 0, 100
         while True:
             page = self.fetch(lambda g, s: g.get_activities(s, size), start) or []
             for activity in page:
-                self.one_activity(clean(activity))
-            start += len(page)
+                if (activity.get("startTimeLocal") or "9999")[:10] >= self.oldest.isoformat():
+                    self.one_activity(clean(activity))
+                start += 1
+                self.stats["activitiesChecked"] = start
             self.log(f"Activities checked: {start}")
             if len(page) < size:
                 return
@@ -170,7 +196,7 @@ class Sync:
 
     def activity_parts(self, key, day, refresh):
         children = []
-        for kind, call in kinds.ACTIVITY_DETAILS.items():
+        for kind, call in self.wanted(kinds.ACTIVITY_DETAILS).items():
             if not (refresh or self.needed(kind, key)):
                 continue
             ok, payload = self.attempt(kind, key, day, call, key)
@@ -178,7 +204,7 @@ class Sync:
                 self.put(kind, key, day, "empty" if is_empty(payload) else "ok", payload, fingerprint(payload))
                 if kind == "activity_detail" and isinstance(payload, dict):
                     children = (payload.get("metadataDTO") or {}).get("childIds") or []
-        if self.needed(kinds.ACTIVITY_FILE, key):   # the recording itself never changes
+        if kinds.ACTIVITY_FILE not in self.off and self.needed(kinds.ACTIVITY_FILE, key):   # the recording itself never changes
             self.activity_file(key, day)
         return children
 
@@ -207,7 +233,7 @@ class Sync:
         self.first_day = oldest_activity
         while True:
             start = date.fromordinal(block * BLOCK)
-            if start < FIRST_DAY or (empty_blocks >= EMPTY_BLOCKS_STOP and start < oldest_activity):
+            if start + timedelta(days=BLOCK) <= self.oldest or (empty_blocks >= EMPTY_BLOCKS_STOP and start < oldest_activity):
                 return
             self.one_block(block, kinds.RANGES)
             steps = self.state("daily_steps").get(start.isoformat())
@@ -221,7 +247,10 @@ class Sync:
     def one_block(self, block, names):
         start = date.fromordinal(block * BLOCK)
         last = start + timedelta(days=BLOCK - 1)
+        self.stats["position"] = min(start, self.today).isoformat()
         for kind in names:
+            if kind in self.off:
+                continue
             if self.needed(kind, start.isoformat(), last):
                 end = last if kind in kinds.FUTURE_RANGES else min(last, self.today)
                 self.get(kind, start.isoformat(), start.isoformat(), kinds.RANGES[kind],
@@ -235,9 +264,13 @@ class Sync:
         return date.fromisoformat(min(days)) if days else self.today
 
     def older_days(self):
-        active, empty_days = dict(kinds.DAILY), dict.fromkeys(kinds.DAILY, 0)
+        active, empty_days = self.wanted(kinds.DAILY), dict.fromkeys(kinds.DAILY, 0)
         day = self.today - timedelta(days=RECENT_DAYS)
-        while day >= self.first_day:
+        first_day = max(self.first_day, self.oldest)
+        span = max((day - first_day).days, 1)
+        while day >= first_day:
+            self.stats["position"] = day.isoformat()
+            self.stats["percent"] = min(99, round(100 * (1 - (day - first_day).days / span)))
             if time.monotonic() > self.deadline:   # let a new run pick up today's data first
                 self.log(f"Pausing history at {day}; the next run continues")
                 return

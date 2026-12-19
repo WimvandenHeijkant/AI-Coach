@@ -1,8 +1,17 @@
+# Build context: app/ (the GUI and the API go into one image)
+FROM node:24-slim AS ui
+WORKDIR /ui
+COPY ui/package*.json ./
+RUN npm ci
+COPY ui/ ./
+RUN npm run build
+
 FROM node:24-slim
 WORKDIR /app
-COPY package*.json ./
+COPY api/package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
-COPY src ./src
+COPY api/src ./src
+COPY --from=ui /ui/dist ./public
 USER node
 EXPOSE 3001
 HEALTHCHECK --interval=5s --timeout=3s --retries=30 \

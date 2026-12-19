@@ -1,0 +1,71 @@
+import { useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { api } from './api.js';
+import CrawlersPage from './CrawlersPage.jsx';
+import { AuthPage, SignIn } from './Auth.jsx';
+import { ActivitiesPage, DailyPage } from './DataPages.jsx';
+import { Notice } from './ui.jsx';
+import './index.css';
+
+const PAGES = {
+  activities: ['Activities', ActivitiesPage],
+  daily: ['Daily values', DailyPage],
+  crawlers: ['Crawlers', CrawlersPage],
+  authentication: ['Authentication', AuthPage],
+};
+const fromHash = () => (PAGES[window.location.hash.slice(1)] ? window.location.hash.slice(1) : 'crawlers');
+const prefersDark = () => (localStorage.getItem('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
+
+function App() {
+  const [page, setPage] = useState(fromHash);
+  const [dark, setDark] = useState(prefersDark);
+  const [auth, setAuth] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    const load = () => api('auth/me').then(setAuth, (e) => setError(e.message));
+    load();
+    window.addEventListener('signed-out', load);
+    return () => window.removeEventListener('signed-out', load);
+  }, []);
+  useEffect(() => {
+    const update = () => setPage(fromHash());
+    window.addEventListener('hashchange', update);
+    return () => window.removeEventListener('hashchange', update);
+  }, []);
+  useEffect(() => { document.documentElement.classList.toggle('dark', dark); }, [dark]);
+  const switchTheme = () => {
+    localStorage.setItem('theme', dark ? 'light' : 'dark');
+    setDark(!dark);
+  };
+  const signOut = async () => {
+    try { setAuth(await api('auth/logout', { method: 'POST' }).then(() => api('auth/me'))); } catch (e) { setError(e.message); }
+  };
+  const Page = PAGES[page][1];
+  const needsSignIn = auth?.enabled && !auth.user;
+  return (
+    <>
+      <header className="bg-surface border-b border-border">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-wrap items-center gap-x-8">
+          <span className="py-3 font-bold text-lg flex items-center gap-2">
+            <svg viewBox="0 0 24 24" className="w-6 h-6 text-brand" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5" /></svg>
+            AI Coach
+          </span>
+          <nav className="flex gap-1 order-last sm:order-none w-full sm:w-auto overflow-x-auto">
+            {auth && !needsSignIn && Object.entries(PAGES).map(([id, [label]]) => (
+              <a key={id} href={`#${id}`} aria-current={page === id ? 'page' : undefined}
+                className={`px-3 py-3 text-sm font-medium whitespace-nowrap border-b-2 ${page === id ? 'border-brand text-text' : 'border-transparent text-text-muted hover:text-text'}`}>{label}</a>
+            ))}
+          </nav>
+          <button type="button" onClick={switchTheme} className="ml-auto text-sm text-text-muted hover:text-text">{dark ? 'Light' : 'Dark'} mode</button>
+          {auth?.user && <span className="text-sm flex gap-3">{auth.user.name}<button type="button" onClick={signOut} className="text-text-muted hover:text-text">Sign out</button></span>}
+        </div>
+      </header>
+      <main className="max-w-7xl mx-auto p-4 sm:p-6">
+        {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
+        {needsSignIn ? <SignIn /> : auth && <Page auth={auth} />}
+      </main>
+    </>
+  );
+}
+
+createRoot(document.getElementById('root')).render(<App />);

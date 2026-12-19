@@ -1,0 +1,147 @@
+import { useEffect, useState } from 'react';
+import { api } from './api.js';
+import { Badge, Button, Field, Modal, Notice, inputStyle } from './ui.jsx';
+
+// E-mail and password, then a code if Garmin asks for one.
+export function ConnectDialog({ crawler, reload, onClose }) {
+  const { source, login, connection } = crawler;
+  const [form, setForm] = useState({ email: '', password: '', code: '' });
+  const [started, setStarted] = useState(false);
+  const [error, setError] = useState(null);
+  const state = started ? login?.state : null;
+  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+
+  useEffect(() => {   // follow the sign-in closely while it runs
+    if (!started) return undefined;
+    const timer = setInterval(reload, 1500);
+    return () => clearInterval(timer);
+  }, [started, reload]);
+
+  const finished = started && !login && connection === 'connected';
+  useEffect(() => { if (finished) onClose(); }, [finished, onClose]);
+
+  const send = async (path, body) => {
+    setError(null);
+    try {
+      await api(`crawlers/${source}/${path}`, { method: 'POST', body });
+      await reload();
+      return true;
+    } catch (e) {
+      setError(e.message);
+      return false;
+    }
+  };
+  const signIn = async (e) => {
+    e.preventDefault();
+    if (await send('login', { email: form.email, password: form.password })) {
+      setForm({ ...form, password: '', code: '' });
+      setStarted(true);
+    }
+  };
+  const sendCode = async (e) => {
+    e.preventDefault();
+    if (await send('login/code', { code: form.code })) setForm({ ...form, code: '' });
+  };
+  const cancel = () => {
+    if (started) api(`crawlers/${source}/login`, { method: 'DELETE' }).then(reload, () => {});
+    onClose();
+  };
+
+  const asksCode = state === 'code_required';
+  const busy = state === 'requested' || state === 'checking';
+  const problem = error || (state === 'failed' && login.message);
+  return (
+    <Modal title={`Connect ${crawler.name}`} onClose={cancel}>
+      {problem && <Notice tone="danger" className="mb-4">{problem}</Notice>}
+      {asksCode ? (
+        <form onSubmit={sendCode} className="space-y-4">
+          <Field label="Code" hint="Garmin sent you a code by e-mail or text message.">
+            <input className={inputStyle} value={form.code} onChange={set('code')} autoFocus required autoComplete="one-time-code" inputMode="numeric" />
+          </Field>
+          <Buttons><Button onClick={cancel}>Cancel</Button><Button type="submit" variant="primary">Continue</Button></Buttons>
+        </form>
+      ) : (
+        <form onSubmit={signIn} className="space-y-4">
+          <Field label="E-mail"><input className={inputStyle} type="email" value={form.email} onChange={set('email')} required autoComplete="off" disabled={busy} /></Field>
+          <Field label="Password" hint="Used once to sign in to Garmin. Only the session Garmin returns is kept.">
+            <input className={inputStyle} type="password" value={form.password} onChange={set('password')} required={!busy} autoComplete="off" disabled={busy} />
+          </Field>
+          <Buttons>
+            <Button onClick={cancel}>Cancel</Button>
+            <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Signing in…' : 'Connect'}</Button>
+          </Buttons>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+const INTERVALS = [1, 3, 6, 12, 24];
+
+export function SettingsDialog({ crawler, reload, onClose }) {
+  const [config, setConfig] = useState(crawler.config);
+  const [error, setError] = useState(null);
+  const off = new Set(config.disabledGroups);
+  const toggle = (id) => {
+    const next = new Set(off);
+    if (!next.delete(id)) next.add(id);
+    setConfig({ ...config, disabledGroups: [...next] });
+  };
+  const save = async (e) => {
+    e.preventDefault();
+    try {
+      await api(`crawlers/${crawler.source}/config`, { method: 'PUT', body: config });
+      await reload();
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+  return (
+    <Modal title={`${crawler.name} settings`} onClose={onClose}>
+      <form onSubmit={save} className="space-y-6">
+        {error && <Notice tone="danger">{error}</Notice>}
+        <section className="space-y-3">
+          <h3 className="font-semibold">Schedule</h3>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={config.scheduled} onChange={(e) => setConfig({ ...config, scheduled: e.target.checked })} />
+            Sync automatically
+          </label>
+          <Field label="How often">
+            <select className={inputStyle} value={config.intervalHours} disabled={!config.scheduled}
+              onChange={(e) => setConfig({ ...config, intervalHours: Number(e.target.value) })}>
+              {[...new Set([...INTERVALS, config.intervalHours])].sort((a, b) => a - b).map((h) => (
+                <option key={h} value={h}>{h === 1 ? 'Every hour' : h === 24 ? 'Once a day' : `Every ${h} hours`}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="History from" hint="Leave empty to go back as far as Garmin has data.">
+            <input className={inputStyle} type="date" value={config.historyFrom ?? ''}
+              onChange={(e) => setConfig({ ...config, historyFrom: e.target.value || null })} />
+          </Field>
+        </section>
+        <section>
+          <h3 className="font-semibold">What to fetch</h3>
+          <p className="text-xs text-text-muted mb-3">Switching something off keeps what is already stored. Changes apply from the next sync.</p>
+          <div className="space-y-3">
+            {crawler.manifest.groups.map((g) => {
+              const blocked = g.needs && off.has(g.needs);
+              return (
+                <label key={g.id} className="flex gap-3 text-sm">
+                  <input type="checkbox" className="mt-1" checked={!off.has(g.id) && !blocked} disabled={g.required || blocked} onChange={() => toggle(g.id)} />
+                  <span>
+                    <span className="font-medium">{g.label}</span> {g.required && <Badge>Always on</Badge>}
+                    <span className="block text-xs text-text-muted">{g.description}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </section>
+        <Buttons><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary">Save</Button></Buttons>
+      </form>
+    </Modal>
+  );
+}
+
+const Buttons = ({ children }) => <div className="flex justify-end gap-2 pt-2">{children}</div>;

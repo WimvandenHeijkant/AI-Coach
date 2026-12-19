@@ -7,7 +7,7 @@ import * as db from '../db/connection.js';
 
 const FILES_DIR = process.env.FILES_DIR || '/data/files';
 const SAFE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;   // path segments: no slashes, no leading dot
-const FINISHED = ['completed', 'rate_limited', 'auth_required', 'failed'];
+const FINISHED = ['completed', 'stopped', 'rate_limited', 'auth_required', 'failed'];
 
 // An empty or failed answer never replaces data we already have.
 const UPSERT = `
@@ -79,12 +79,27 @@ export function ingestRouter() {
   router.patch('/runs/:id', express.json(), async (req, res) => {
     const { status = null, phase = null, stats = null, message = null } = req.body ?? {};
     if (status && !FINISHED.includes(status)) throw badRequest('unknown status');
-    await db.query(
+    const run = await db.queryOne(
       `UPDATE "SyncRuns" SET status = COALESCE($2, status), phase = COALESCE($3, phase),
          stats = COALESCE($4::jsonb, stats), message = COALESCE($5, message), "updatedAt" = now(),
          "finishedAt" = CASE WHEN $2::text IS NULL THEN "finishedAt" ELSE now() END
-       WHERE id = $1`, [req.params.id, status, phase, stats && JSON.stringify(stats), message]);
-    res.json({ ok: true });
+       WHERE id = $1 RETURNING source, "stopRequested"`,
+      [req.params.id, status, phase, stats && JSON.stringify(stats), message]);
+    if (!run) return res.status(404).json({ error: 'Unknown run' });
+    // An expired session is still tried at the normal interval: a network
+    // problem can look the same. Other failures are retried after an hour.
+    await db.query(
+      `UPDATE "Crawlers" c SET "lastSeenAt" = now(),
+         connection = CASE WHEN $2::text = 'auth_required' THEN 'expired'
+                           WHEN $2::text = 'completed' THEN 'connected' ELSE c.connection END,
+         "nextRunAt" = CASE WHEN $2::text IS NULL THEN c."nextRunAt"
+                            WHEN $2::text IN ('failed', 'rate_limited') THEN now() + interval '1 hour'
+                            WHEN $2::text = 'completed' THEN GREATEST(now() + interval '1 minute',
+                              (SELECT "startedAt" FROM "SyncRuns" WHERE id = $3)
+                                + (c.config->>'intervalHours')::int * interval '1 hour')
+                            ELSE now() + (c.config->>'intervalHours')::int * interval '1 hour' END
+       WHERE source = $1`, [run.source, status, req.params.id]);
+    res.json({ stopRequested: run.stopRequested });
   });
 
   return router;

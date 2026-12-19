@@ -1,0 +1,55 @@
+// What a crawler worker uses to announce itself and to get its orders.
+import express, { Router } from 'express';
+import * as db from '../db/connection.js';
+import { clearLogin, setLoginState, takeCode, takeCredentials } from '../crawlers/logins.js';
+
+export function workerRouter() {
+  const router = Router();
+  router.use(express.json());
+
+  router.post('/register', async (req, res) => {
+    const { source, manifest } = req.body;
+    await db.tx(async (c) => {
+      await c.query(`INSERT INTO "Sources" (id, name) VALUES ($1, $2)
+                     ON CONFLICT (id) DO UPDATE SET name = excluded.name`, [source, manifest.displayName]);
+      await c.query(`INSERT INTO "Crawlers" (source, manifest, "lastSeenAt") VALUES ($1, $2, now())
+                     ON CONFLICT (source) DO UPDATE SET manifest = excluded.manifest, "lastSeenAt" = now(),
+                       "nextRunAt" = COALESCE("Crawlers"."nextRunAt", now())`, [source, JSON.stringify(manifest)]);
+      // A worker that just started is not running anything.
+      await c.query(`UPDATE "SyncRuns" SET status = 'interrupted', "finishedAt" = now()
+                     WHERE source = $1 AND status = 'running'`, [source]);
+    });
+    res.json({ ok: true });
+  });
+
+  // Asked every few seconds while idle. Returns at most one command.
+  router.post('/poll', async (req, res) => {
+    const { source } = req.body;
+    const login = takeCredentials(source);
+    if (login) return res.json({ command: 'login', ...login });
+    await db.query('UPDATE "Crawlers" SET "lastSeenAt" = now() WHERE source = $1', [source]);
+    const due = await db.queryOne(
+      `UPDATE "Crawlers" SET "runRequested" = false, "nextRunAt" = NULL
+       WHERE source = $1 AND connection <> 'disconnected'
+         AND ("runRequested" OR ((config->>'scheduled')::boolean AND "nextRunAt" <= now()))
+       RETURNING config`, [source]);
+    if (due) return res.json({ command: 'run', config: due.config });
+    const row = await db.queryOne('SELECT connection FROM "Crawlers" WHERE source = $1', [source]);
+    res.json({ command: row?.connection === 'disconnected' ? 'forget' : null });
+  });
+
+  router.post('/login', async (req, res) => {
+    const { source, state, message = null, accountName = null } = req.body;
+    setLoginState(source, state, message);
+    if (state === 'connected') {
+      await db.query(`UPDATE "Crawlers" SET connection = 'connected', "accountName" = $2, "nextRunAt" = now()
+                      WHERE source = $1`, [source, accountName]);
+      clearLogin(source);
+    }
+    res.json({ ok: true });
+  });
+
+  router.get('/login-code', (req, res) => res.json(takeCode(req.query.source)));
+
+  return router;
+}

@@ -1,0 +1,60 @@
+@import "tailwindcss";
+@custom-variant dark (&:is(.dark, .dark *));
+
+/* Design tokens taken from Identity Atlas (MIT, Copyright (c) 2025-2026 IdentityAtlas),
+   so both look the same. Change a colour here, never in a component. */
+:root {
+  --ia-primary: #2563eb;
+  --ia-primary-hover: #1d4ed8;
+  --ia-canvas: #f9fafb;
+  --ia-surface: #ffffff;
+  --ia-surface-raised: #f9fafb;
+  --ia-border: #e5e7eb;
+  --ia-text: #111827;
+  --ia-text-muted: #6b7280;
+  --ia-brand: #65b425;
+  --ia-success: #166534;
+  --ia-warning: #92400e;
+  --ia-danger: #b91c1c;
+  --ia-info: #1d4ed8;
+  --ia-focus-ring: var(--ia-primary);
+  color-scheme: light;
+}
+.dark {
+  --ia-primary: #1d4ed8;
+  --ia-primary-hover: #2563eb;
+  --ia-canvas: #111827;
+  --ia-surface: #1f2937;
+  --ia-surface-raised: #374151;
+  --ia-border: #4b5563;
+  --ia-text: #ffffff;
+  --ia-text-muted: #9ca3af;
+  --ia-brand: #a3e635;
+  --ia-success: #86efac;
+  --ia-warning: #fcd34d;
+  --ia-danger: #fca5a5;
+  --ia-info: #93c5fd;
+  --ia-focus-ring: #60a5fa;
+  color-scheme: dark;
+}
+@theme inline {
+  --color-primary: var(--ia-primary);
+  --color-primary-hover: var(--ia-primary-hover);
+  --color-canvas: var(--ia-canvas);
+  --color-surface: var(--ia-surface);
+  --color-surface-raised: var(--ia-surface-raised);
+  --color-border: var(--ia-border);
+  --color-text: var(--ia-text);
+  --color-text-muted: var(--ia-text-muted);
+  --color-brand: var(--ia-brand);
+  --color-success: var(--ia-success);
+  --color-warning: var(--ia-warning);
+  --color-danger: var(--ia-danger);
+  --color-info: var(--ia-info);
+}
+body { background: var(--ia-canvas); color: var(--ia-text); }
+button:not(:disabled) { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ia-focus-ring); outline-offset: 2px; border-radius: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}

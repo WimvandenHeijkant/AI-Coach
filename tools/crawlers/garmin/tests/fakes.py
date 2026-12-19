@@ -73,7 +73,7 @@ class MemoryApi:
     """Follows the same rules as the SQL in app/api/src/routes/ingest.js."""
 
     def __init__(self):
-        self.rows, self.files, self.runs, self.now = {}, {}, [], None
+        self.rows, self.files, self.runs, self.now, self.stop = {}, {}, [], None, False
 
     def state(self, kind):
         return {k[1]: {x: r[x] for x in ("key", "status", "hash", "attempts", "fetchedAt")}
@@ -102,6 +102,7 @@ class MemoryApi:
 
     def update_run(self, run_id, **fields):
         self.runs[run_id - 1].update(fields)
+        return {"stopRequested": self.stop}
 
     def status(self):
         days = [r["day"] for k, r in self.rows.items() if k[0] == "activity"]

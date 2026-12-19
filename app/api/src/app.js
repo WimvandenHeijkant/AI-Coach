@@ -1,20 +1,35 @@
 import express from 'express';
+import { join } from 'node:path';
+import { readAuthConfig } from './auth/config.js';
+import { createAuth } from './auth/router.js';
 import * as db from './db/connection.js';
 import { crawlerAuth } from './middleware/crawlerAuth.js';
+import { sameOrigin } from './middleware/sameOrigin.js';
+import { crawlersRouter } from './routes/crawlers.js';
+import { dataRouter } from './routes/data.js';
 import { ingestRouter } from './routes/ingest.js';
 import { statusRouter } from './routes/status.js';
+import { workerRouter } from './routes/worker.js';
+
+const UI_DIR = process.env.UI_DIR || join(import.meta.dirname, '../public');
 
 export function createApp() {
   const app = express();
+  const auth = createAuth(readAuthConfig());
   app.disable('x-powered-by');
   app.get('/api/health', async (_req, res) => {
     await db.query('SELECT 1');
     res.json({ ok: true });
   });
-  // Everything below needs the API key. User sign-in comes with the UI.
-  app.use('/api', crawlerAuth());
-  app.use('/api/ingest', ingestRouter());
-  app.use('/api/status', statusRouter());
+  // For the workers: needs the API key.
+  app.use('/api/ingest', crawlerAuth(), ingestRouter());
+  app.use('/api/worker', crawlerAuth(), workerRouter());
+  app.use('/api/status', crawlerAuth(), statusRouter());
+  // For the GUI. Open to everyone who can reach this port unless AUTH_ENABLED is true.
+  app.use('/api/auth', sameOrigin, auth.router);
+  app.use('/api/crawlers', sameOrigin, auth.requireUser, crawlersRouter());
+  app.use('/api/data', sameOrigin, auth.requireUser, dataRouter());
+  app.use(express.static(UI_DIR));
   app.use((_req, res) => res.status(404).json({ error: 'Not found' }));
   // Log the message only: a Postgres error's detail can contain health data.
   app.use((err, _req, res, _next) => {

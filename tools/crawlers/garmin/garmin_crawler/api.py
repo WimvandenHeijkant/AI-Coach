@@ -43,7 +43,20 @@ class Api:
         return self._call("POST", "/ingest/runs", json={"source": SOURCE})["id"]
 
     def update_run(self, run_id, **fields):
-        self._call("PATCH", f"/ingest/runs/{run_id}", json=fields)
+        return self._call("PATCH", f"/ingest/runs/{run_id}", json=fields)
+
+    def register(self, manifest):
+        self._call("POST", "/worker/register", json={"source": SOURCE, "manifest": manifest})
+
+    def poll(self):
+        return self._call("POST", "/worker/poll", json={"source": SOURCE})
+
+    def login_state(self, state, message=None, account=None):
+        self._call("POST", "/worker/login", json={
+            "source": SOURCE, "state": state, "message": message, "accountName": account})
+
+    def login_code(self):
+        return self._call("GET", "/worker/login-code", params={"source": SOURCE})
 
     def status(self):
         return self._call("GET", "/status")

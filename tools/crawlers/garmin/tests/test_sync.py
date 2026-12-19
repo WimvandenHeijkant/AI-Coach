@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-from garminconnect import Garmin
+from garminconnect import Garmin, GarminConnectAuthenticationError
 
 sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parent.parent)]
 import fakes  # noqa: E402
@@ -12,6 +12,7 @@ from fakes import TODAY, FakeGarmin, MemoryApi  # noqa: E402
 from garmin_crawler import kinds, payload  # noqa: E402
 from garmin_crawler.fetch import Fetcher  # noqa: E402
 from garmin_crawler.sync import Sync  # noqa: E402
+from garmin_crawler.worker import MANIFEST, login_problem, switched_off  # noqa: E402
 
 
 def run(garmin, api, today=TODAY, **kw):
@@ -190,3 +191,43 @@ def test_helpers():
     assert payload.is_empty({"userProfilePK": 1, "calendarDate": "2026-01-01", "values": []})
     assert not payload.is_empty({"calendarDate": "2026-01-01", "lowest": 0})
     assert not payload.watch_worn({"dailyStepGoal": 8000, "totalSteps": 0})
+
+
+# ── settings from the GUI ────────────────────────────────────────────────
+def test_every_kind_is_in_exactly_one_group():
+    listed = [k for g in MANIFEST["groups"] for k in g["kinds"]]
+    known = [*kinds.SNAPSHOTS, *kinds.RANGES, *kinds.DAILY, *kinds.ACTIVITY_DETAILS, kinds.ACTIVITY, kinds.ACTIVITY_FILE]
+    assert sorted(listed) == sorted(known)
+
+
+def test_switched_off_groups_are_not_fetched():
+    g, api = FakeGarmin(), MemoryApi()
+    off = switched_off(["activities", "sleep"])
+    assert "activity_file" in off     # recordings need activities
+    run(g, api, off=off)
+    assert g.count("get_activities") == g.count("download_activity") == g.count("get_sleep_data") == 0
+    assert g.count("get_heart_rates") == 40
+    run(g, api)                       # switched on again: history is filled in
+    assert len(api.state("sleep")) == 40 and len(api.files) == 3
+
+
+def test_history_start_is_respected():
+    g, api = FakeGarmin(days=40), MemoryApi()
+    run(g, api, history_from=TODAY - timedelta(days=14))
+    assert min(api.state("sleep")) == (TODAY - timedelta(days=14)).isoformat()
+    assert set(api.state("activity")) == {"1000", "1001"}
+
+
+def test_stop_request_ends_the_run_and_keeps_data():
+    g, api = FakeGarmin(), MemoryApi()
+    run(g, api, max_hours=0)
+    stored = len(api.rows)
+    api.stop = True
+    assert run(g, api)[0] == "stopped"
+    assert len(api.rows) >= stored and api.runs[-1]["status"] == "stopped"
+
+
+def test_login_problem_never_shows_library_text():
+    secret = GarminConnectAuthenticationError("bad password for me@example.com")
+    assert "me@example.com" not in login_problem(secret)
+    assert "too many" in login_problem(fakes.rate_error)

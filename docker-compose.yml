@@ -24,12 +24,21 @@ services:
     pids_limit: 512
 
   web:
-    build: ./app/api
+    build:
+      context: ./app
+      dockerfile: api/Dockerfile
     restart: unless-stopped
     environment:
       DATABASE_URL: "postgres://ai_coach:${POSTGRES_PASSWORD}@postgres:5432/ai_coach"
       CRAWLER_API_KEY: "${CRAWLER_API_KEY:?run ./setup.sh first}"
       FILES_DIR: /data/files
+      # Sign-in with OpenID Connect; see the Authentication page for the steps.
+      AUTH_ENABLED: "${AUTH_ENABLED:-false}"
+      OIDC_ISSUER: "${OIDC_ISSUER:-}"
+      OIDC_CLIENT_ID: "${OIDC_CLIENT_ID:-}"
+      OIDC_CLIENT_SECRET: "${OIDC_CLIENT_SECRET:-}"
+      OIDC_REQUIRED_GROUP: "${OIDC_REQUIRED_GROUP:-}"
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-}"
     ports:
       - "127.0.0.1:${WEB_PORT:-3001}:3001"
     volumes:
@@ -47,7 +56,6 @@ services:
       WEB_API_URL: "http://web:3001/api"
       CRAWLER_API_KEY: "${CRAWLER_API_KEY}"
       TZ: "${TZ:-Europe/Amsterdam}"
-      SYNC_INTERVAL_HOURS: "${SYNC_INTERVAL_HOURS:-6}"
       REQUEST_INTERVAL_SECONDS: "${REQUEST_INTERVAL_SECONDS:-1.0}"
     volumes:
       - garmin_tokens:/data/tokens

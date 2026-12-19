@@ -10,7 +10,7 @@ Same shape as [Identity Atlas](https://github.com/Fortigi/IdentityAtlas):
 | Container | What it does |
 |---|---|
 | `postgres` | The database |
-| `web` | Node.js API. Owns the database and runs the migrations. UI and MCP server will be added here |
+| `web` | Node.js API and React GUI. Owns the database and runs the migrations. The MCP server will be added here |
 | `garmin-worker` | Python crawler. Reads Garmin Connect and stores everything through the API |
 
 Every answer from Garmin is stored unchanged in `RawRecords`. Original activity files, including the
@@ -19,18 +19,28 @@ GPS track, are in `data/files/garmin/activity_file/`. Nothing is ever written to
 ## Start
 
 ```bash
-./setup.sh                                    # once: creates .env and the data folder
+./setup.sh                    # once: creates .env and the data folder
 docker compose up -d --build
-docker compose run --rm garmin-worker login   # once: your password is not stored
 ```
 
-The worker then syncs every 6 hours. The first sync goes back through your whole history, newest first,
-and can take many hours because requests are spaced out. It continues by itself after a restart.
+Open the GUI on port 3001 and go to **Crawlers → Garmin Connect → Connect**. In code-server the address is
+`https://<code-server address>/proxy/3001/`, with the slash at the end. Your Garmin password is used once and not stored.
 
-```bash
-docker compose run --rm garmin-worker status  # what is stored, and how the syncs are doing
-docker compose logs -f garmin-worker
-```
+The first sync goes back through your whole history, newest first, and can take many hours because requests are
+spaced out. It continues by itself after a restart. Schedule, start of the history and what to fetch are under **Settings**.
+
+## Sign-in
+
+Off by default: whoever can open the GUI can see everything. To use Authentik or another OpenID Connect provider,
+follow the steps on the **Authentication** page. The settings are in `.env`, so they cannot be changed from the web:
+
+| Setting | Meaning |
+|---|---|
+| `AUTH_ENABLED` | `true` to require sign-in |
+| `OIDC_ISSUER` | For Authentik `https://<address>/application/o/<slug>/` |
+| `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | From the provider |
+| `PUBLIC_BASE_URL` | The address people open, for example `https://coach.example.com/` |
+| `OIDC_REQUIRED_GROUP` | Optional: only let members of this group in |
 
 ## Good to know
 
@@ -38,7 +48,7 @@ docker compose logs -f garmin-worker
   [python-garminconnect](https://github.com/cyberjunky/python-garminconnect), which can break when Garmin changes something.
 - Not fetched: the food log, golf and menstrual cycle data. Add a line in
   `tools/crawlers/garmin/garmin_crawler/kinds.py` to fetch more.
-- The ports only listen on this machine. There is no user sign-in yet, so do not publish them.
+- The ports only listen on this machine. Turn sign-in on before publishing the GUI.
 - **Back up** the `ai-coach_postgres_data` volume, `data/files` and `.env`. None of them are in git.
 
 ## Tests

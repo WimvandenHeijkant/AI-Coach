@@ -8,4 +8,4 @@ RUN useradd --uid 1000 --create-home worker \
     && mkdir -p /data/tokens && chown worker /data/tokens && chmod 700 /data/tokens
 USER worker
 ENTRYPOINT ["python", "-m", "garmin_crawler"]
-CMD ["schedule"]
+CMD ["worker"]

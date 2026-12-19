@@ -18,6 +18,10 @@ class RateLimited(Exception):
     """Garmin keeps refusing; stop and continue in a later run."""
 
 
+class Stopped(Exception):
+    """The user asked to stop this run."""
+
+
 class FetchError(Exception):
     """One call failed. `refused` means Garmin answered with a 4xx."""
 
