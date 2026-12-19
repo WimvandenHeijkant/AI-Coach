@@ -42,6 +42,13 @@ follow the steps on the **Authentication** page. The settings are in `.env`, so 
 | `PUBLIC_BASE_URL` | The address people open, for example `https://coach.example.com/` |
 | `OIDC_REQUIRED_GROUP` | Optional: only let members of this group in |
 
+## Training or movement
+
+Not everything a watch records is training. `app/api/src/classify.js` proposes for each activity whether it was training or
+movement (a ride with the children, a walk), from the sport, whether it was started from a workout, the time above heart
+rate zone 1 and the load. Statistics keep the two apart. Your own choice, on the page or through an assistant, always wins
+and is kept in `"ActivityLabels"`.
+
 ## AI assistants (MCP)
 
 Claude, ChatGPT and other assistants can read the data through an MCP server at `<PUBLIC_BASE_URL>/mcp`. It is off until

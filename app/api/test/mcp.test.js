@@ -42,14 +42,14 @@ test('without a token the assistant learns where to sign in', async () => {
   assert.deepEqual(meta.authorization_servers, [config.issuer]);
 });
 
-test('a good token works; only the note tools write', async () => {
+test('a good token works; only three tools write', async () => {
   const t = await token();
   const init = await call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'x', version: '1' } }, t);
   assert.match((await init.json()).result.instructions, /followUpsDue/);
   const { result } = await (await call('tools/list', {}, t)).json();
   assert.ok(result.tools.length >= 8);
   assert.ok(result.tools.every((x) => !x.annotations.destructiveHint && x.inputSchema.type === 'object'));
-  assert.deepEqual(result.tools.filter((x) => !x.annotations.readOnlyHint).map((x) => x.name), ['add_note', 'update_note']);
+  assert.deepEqual(result.tools.filter((x) => !x.annotations.readOnlyHint).map((x) => x.name), ['set_training_or_movement', 'add_note', 'update_note']);
 });
 
 test('wrong tokens are refused', async () => {

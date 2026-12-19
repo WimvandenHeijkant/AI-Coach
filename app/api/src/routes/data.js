@@ -1,6 +1,7 @@
 // Read side for the GUI: readable lists, and the raw record behind any of them.
-import { Router } from 'express';
+import express, { Router } from 'express';
 import * as db from '../db/connection.js';
+import { classify, setLabel } from '../classify.js';
 import { loadPlan, loadTrends } from '../training.js';
 
 const FILES_DIR = process.env.FILES_DIR || '/data/files';
@@ -19,7 +20,17 @@ export function dataRouter() {
       db.queryOne(`SELECT count(*)::int AS n FROM "Activities" WHERE ${where}`, filter),
       db.query('SELECT type, count(*)::int AS n FROM "Activities" WHERE type IS NOT NULL GROUP BY type ORDER BY n DESC'),
     ]);
-    res.json({ rows: rows.rows, total: total.n, types: types.rows });
+    const withLabel = (r) => ({ ...r, countsAs: classify({ ...r, seconds: r.durationSeconds, heartRate: r.averageHeartRate, load: r.trainingLoad }) });
+    res.json({ rows: rows.rows.map(withLabel), total: total.n, types: types.rows });
+  });
+
+  // Training or movement. Automatic goes back to the proposal.
+  router.put('/activities/:source/:id/counts-as', express.json({ limit: '1kb' }), async (req, res) => {
+    const as = req.body?.as;
+    if (!['training', 'movement', 'automatic'].includes(as)) return res.status(400).json({ error: 'as must be training, movement or automatic' });
+    const known = await setLabel(req.params.source, [req.params.id], as === 'automatic' ? null : as, 'You');
+    if (!known.length) return res.status(404).json({ error: 'No such activity' });
+    res.json({ ok: true });
   });
 
   router.get('/daily', async (req, res) => {

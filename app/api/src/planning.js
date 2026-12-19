@@ -2,11 +2,8 @@
 // it is done, so the plan has two halves: what is still on the calendar, and the
 // workout attached to each activity. No database here, so it can be tested.
 
-const GROUPS = [
-  [/cycl|bik|ride/, 'cycling'], [/run/, 'running'], [/swim/, 'swimming'],
-  [/walk|hik/, 'walking'], [/strength/, 'strength'],
-];
-export const sportGroup = (type) => GROUPS.find(([pattern]) => pattern.test(type ?? ''))?.[1] ?? (type || 'other');
+import { classify } from './classify.js';
+import { sportGroup } from './sports.js';
 
 // The planned time of a workout from its steps, or null when a step has no set time.
 // A repeat step says: do everything from step `durationValue` on, `targetValue` times in total.
@@ -29,18 +26,20 @@ export function plannedSeconds(steps) {
 
 // calendar:   [{ id, workoutId, day, name, sport, seconds }] still on the Garmin calendar
 // remembered: the same, for every planned workout ever seen there
-// activities: [{ id, day, type, seconds, workoutId, workout: { name, steps } | null, ... }]
+// activities: [{ id, day, type, seconds, workoutId, and what classify needs, workout: { name, steps } | null, ... }]
 // syncedFrom: first day whose activities are in; before it nothing can be called missed
-export function matchPlan({ calendar, remembered, activities, today, syncedFrom }) {
+export function matchPlan({ calendar, remembered, activities: recorded, today, syncedFrom }) {
+  const activities = recorded.map((a) => ({ ...a, countsAs: classify(a) }));
+  const isTraining = (a) => a.countsAs.as === 'training';
   const entries = [], used = new Set();
   const known = new Map([...remembered, ...calendar].map((p) => [String(p.workoutId), p]));
   const onCalendar = new Set(calendar.map((p) => String(p.id)));
-  const strip = ({ workout: _w, workoutId: _i, ...a }) => ({ ...a, sport: sportGroup(a.type) });
+  const strip = ({ workout: _w, workoutId: _i, label: _l, labelBy: _b, aboveZone1Seconds: _z, ...a }) => ({ ...a, sport: sportGroup(a.type) });
 
   // 1. Activities recorded from a workout. Two recordings of one workout on one day belong together.
   const linked = new Map();
   for (const a of activities) {
-    if (a.workoutId == null) continue;
+    if (a.workoutId == null || !isTraining(a)) continue;
     used.add(a.id);
     const key = `${a.workoutId} ${a.day}`;
     if (linked.has(key)) { linked.get(key).activities.push(strip(a)); continue; }
@@ -52,15 +51,15 @@ export function matchPlan({ calendar, remembered, activities, today, syncedFrom 
     });
   }
   entries.push(...linked.values());
-  const done = new Set(activities.map((a) => a.workoutId).filter((id) => id != null).map(String));
+  const done = new Set(activities.filter(isTraining).map((a) => a.workoutId).filter((id) => id != null).map(String));
 
-  // 2. Other planned workouts: done if the same sport was recorded that day.
+  // 2. Other planned workouts: done if there was training in the same sport that day.
   const rest = [...calendar, ...remembered.filter((p) => !onCalendar.has(String(p.id)))];
   for (const p of rest) {
     if (done.has(String(p.workoutId))) continue;
     const sport = sportGroup(p.sport);
     const match = p.day <= today && activities
-      .filter((a) => !used.has(a.id) && a.day === p.day && sportGroup(a.type) === sport)
+      .filter((a) => !used.has(a.id) && isTraining(a) && a.day === p.day && sportGroup(a.type) === sport)
       .sort((a, b) => Math.abs(a.seconds - (p.seconds ?? 0)) - Math.abs(b.seconds - (p.seconds ?? 0)))[0];
     // Gone from the calendar without an activity: moved or cancelled, so no longer planned.
     if (!match && !onCalendar.has(String(p.id))) continue;
@@ -70,10 +69,10 @@ export function matchPlan({ calendar, remembered, activities, today, syncedFrom 
       plannedSeconds: p.seconds ?? null, activities: match ? [strip(match)] : [] });
   }
 
-  // 3. Everything else was not planned.
+  // 3. Everything else was not planned: extra training, or movement.
   for (const a of activities) {
     if (!used.has(a.id)) {
-      entries.push({ status: 'extra', day: a.day, plannedDay: null, name: a.name, sport: sportGroup(a.type),
+      entries.push({ status: isTraining(a) ? 'extra' : 'movement', day: a.day, plannedDay: null, name: a.name, sport: sportGroup(a.type),
         plannedSeconds: null, activities: [strip(a)] });
     }
   }

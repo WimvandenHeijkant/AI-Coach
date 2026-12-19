@@ -4,27 +4,30 @@ import { ColumnChart, TrendChart } from './charts.jsx';
 import { RecordsDialog } from './DataPages.jsx';
 import { addDays, dayMonth, days, daysBetween, monday, monthName, period, shift, shortWeekday, weekNumber } from './dates.js';
 import { duration, number, words } from './format.js';
+import { CountsAs } from './CountsAs.jsx';
 import { Button, Card, Notice } from './ui.jsx';
 
 const PLANNED = { id: 'planned', label: 'Planned', color: 'var(--chart-neutral)' };
 const DONE = { id: 'done', label: 'Done from plan', color: 'var(--chart-1)' };
-const EXTRA = { id: 'extra', label: 'Extra', color: 'var(--chart-3)' };
+const EXTRA = { id: 'extra', label: 'Extra training', color: 'var(--chart-3)' };
+const MOVEMENT = { id: 'movement', label: 'Movement', color: 'var(--chart-2)' };
 const STATUS = {
   done: ['✓', 'Done', 'text-success'], missed: ['✗', 'Not done', 'text-danger'], planned: ['○', 'Planned', 'text-text-muted'],
-  extra: ['+', 'Extra', 'text-text-muted'], unknown: ['?', 'Not synced yet', 'text-text-muted'],
+  extra: ['+', 'Extra training', 'text-success'], movement: ['•', 'Movement', 'text-text-muted'], unknown: ['?', 'Not synced yet', 'text-text-muted'],
 };
 
 const sum = (list, value) => list.reduce((n, x) => n + (value(x) ?? 0), 0);
 const doneSeconds = (entry) => sum(entry.activities, (a) => a.seconds);
 const within = (entries, from, to) => entries.filter((e) => e.day >= from && e.day <= to);
 function totals(entries) {
-  const plan = entries.filter((e) => e.status !== 'extra');
+  const of = (status) => entries.filter((e) => e.status === status);
+  const plan = entries.filter((e) => e.status !== 'extra' && e.status !== 'movement'), load = (list) => sum(list.flatMap((e) => e.activities), (a) => a.load);
   return {
     sessions: plan.length, completed: plan.filter((e) => e.status === 'done').length,
     missed: plan.filter((e) => e.status === 'missed').length, ahead: plan.filter((e) => e.status === 'planned').length,
     planned: sum(plan, (e) => e.plannedSeconds), done: sum(plan, doneSeconds),
-    extras: entries.length - plan.length, extra: sum(entries.filter((e) => e.status === 'extra'), doneSeconds),
-    load: sum(entries.flatMap((e) => e.activities), (a) => a.load),
+    extras: of('extra').length, extra: sum(of('extra'), doneSeconds), load: load([...plan, ...of('extra')]),
+    movements: of('movement').length, movement: sum(of('movement'), doneSeconds), movementLoad: load(of('movement')),
   };
 }
 const hours = (seconds) => seconds / 3600;
@@ -63,7 +66,7 @@ function Planning() {
   const p = period(view, day);
   // The month view shows whole weeks.
   const from = view === 'month' ? monday(p.from) : p.from, to = view === 'month' ? addDays(monday(p.to), 6) : p.to;
-  const { data, error } = useApi(`data/planning?from=${from}&to=${to}`, 60000);
+  const { data, error, reload } = useApi(`data/planning?from=${from}&to=${to}`, 60000);
   const current = data?.from === from && data?.to === to;
   const entries = data ? within(data.entries, p.from, p.to) : [];
   const t = totals(entries), due = t.completed + t.missed;
@@ -91,24 +94,25 @@ function Planning() {
       )}
       {data && (
         <div className={`space-y-4 ${current ? '' : 'opacity-50'}`}>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
             <Tile label="Planned sessions done" value={t.sessions ? `${t.completed} of ${t.sessions}` : '–'}>
               {t.sessions ? [due > 0 && `${Math.round(100 * t.completed / due)}% of those due`, t.missed > 0 && `${t.missed} not done`, t.ahead > 0 && `${t.ahead} to go`].filter(Boolean).join(' · ') : 'Nothing planned'}
             </Tile>
             <Tile label="Time from plan" value={duration(t.done)}>{t.sessions ? `of ${duration(t.planned)} planned` : 'Nothing planned'}</Tile>
-            <Tile label="Extra" value={duration(t.extra)}>{t.extras} {t.extras === 1 ? 'activity' : 'activities'} without a plan</Tile>
-            <Tile label="Total" value={duration(t.done + t.extra)}>Training load {number(t.load)}</Tile>
+            <Tile label="Extra training" value={duration(t.extra)}>{t.extras} {t.extras === 1 ? 'session' : 'sessions'} without a plan</Tile>
+            <Tile label="All training" value={duration(t.done + t.extra)}>Load {number(t.load)}</Tile>
+            <Tile label="Movement" value={duration(t.movement)}>{t.movements} recorded, load {number(t.movementLoad)}</Tile>
           </div>
-          {view === 'week' && <Week from={p.from} entries={entries} today={data.today} onOpen={setOpen} />}
+          {view === 'week' && <Week from={p.from} entries={entries} today={data.today} onOpen={setOpen} onChanged={reload} />}
           {view === 'month' && <Month {...{ from, to }} month={p.from.slice(0, 7)} entries={data.entries} today={data.today} onOpen={(d) => go({ view: 'week', day: d })} />}
           <div className="grid lg:grid-cols-2 gap-4">
             <Section title={`Hours per ${{ week: 'day', month: 'week', year: 'month' }[view]}`} hint={view === 'week' ? 'On the day you did it.' : `Select a ${view === 'year' ? 'month' : 'week'} to open it.`}>
-              <ColumnChart label="Planned and done hours" unit=" h" groups={[[PLANNED], [DONE, EXTRA]]}
+              <ColumnChart label="Planned and done hours" unit=" h" groups={[[PLANNED], [DONE, EXTRA, MOVEMENT]]}
                 onOpen={view === 'week' ? undefined : (d) => go({ view: d.view, day: d.key })}
                 data={p.buckets.map((b) => {
                   const s = totals(within(entries, b.from, b.to));
                   return { key: b.from, label: b.label, title: b.title, view: b.view, sessions: s,
-                    values: { planned: hours(s.planned), done: hours(s.done), extra: hours(s.extra) } };
+                    values: { planned: hours(s.planned), done: hours(s.done), extra: hours(s.extra), movement: hours(s.movement) } };
                 })}
                 details={(d) => (d.sessions.sessions ? [{ label: 'planned sessions done', value: `${d.sessions.completed} of ${d.sessions.sessions}` }] : [])} />
             </Section>
@@ -126,7 +130,7 @@ const Mark = ({ status }) => {
   return <span className={`font-medium ${tone}`}><span aria-hidden="true">{icon}</span> {label}</span>;
 };
 
-function Week({ from, entries, today, onOpen }) {
+function Week({ from, entries, today, onOpen, onChanged }) {
   return (
     <div className="grid sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
       {days(from, addDays(from, 6)).map((d) => {
@@ -134,7 +138,7 @@ function Week({ from, entries, today, onOpen }) {
         return (
           <Card key={d} className={`p-3 min-w-0 ${d === today ? 'ring-2 ring-primary' : ''}`}>
             <div className="flex justify-between text-sm mb-2"><strong>{shortWeekday(d)}</strong><span className="text-text-muted">{dayMonth(d)}</span></div>
-            <div className="space-y-2 text-xs">{list.map((e, i) => <Entry key={i} entry={e} onOpen={onOpen} />)}</div>
+            <div className="space-y-2 text-xs">{list.map((e, i) => <Entry key={i} entry={e} onOpen={onOpen} onChanged={onChanged} />)}</div>
             {list.length === 0 && <p className="text-xs text-text-muted">{d < today ? 'Nothing recorded' : 'Nothing planned'}</p>}
           </Card>
         );
@@ -143,10 +147,10 @@ function Week({ from, entries, today, onOpen }) {
   );
 }
 
-function Entry({ entry: e, onOpen }) {
+function Entry({ entry: e, onOpen, onChanged }) {
   return (
     <div className="rounded border border-border overflow-hidden">
-      {e.status !== 'extra' && (
+      {e.status !== 'extra' && e.status !== 'movement' && (
         <div className="bg-surface-raised p-2">
           <div className="text-text-muted">Plan · {words(e.sport)}</div>
           <div className="font-medium break-words">{e.name}</div>
@@ -154,11 +158,14 @@ function Entry({ entry: e, onOpen }) {
         </div>
       )}
       {e.activities.map((a) => (
-        <button key={a.id} type="button" onClick={() => onOpen(a)} className="block w-full text-left p-2 hover:bg-surface-raised">
+        <div key={a.id}>
+        <button type="button" onClick={() => onOpen(a)} className="block w-full text-left p-2 hover:bg-surface-raised">
           <Mark status={e.status} /><span className="text-text-muted"> · {words(a.type)}</span>
           <span className="block break-words">{a.name}</span>
           <span className="block tabular-nums">{[a.km > 0 && `${number(a.km, 1)} km`, duration(a.seconds), a.heartRate && `${number(a.heartRate)} bpm`].filter(Boolean).join(' · ')}</span>
         </button>
+        <div className="px-2 pb-2"><CountsAs activity={a} onChanged={onChanged} /></div>
+        </div>
       ))}
       {e.activities.length === 0 && <div className="p-2"><Mark status={e.status} /></div>}
     </div>
@@ -184,7 +191,7 @@ function Month({ from, to, month, entries, today, onOpen }) {
                       return (
                         <div key={i} title={`${label}: ${e.name}`} className="flex gap-1 mt-1">
                           <span className={`font-bold ${tone}`} role="img" aria-label={label}>{icon}</span>
-                          <span className="min-w-0"><span className="block truncate">{e.status === 'extra' ? words(e.sport) : e.name}</span>
+                          <span className="min-w-0"><span className="block truncate">{e.status === 'extra' || e.status === 'movement' ? words(e.sport) : e.name}</span>
                             <span className="text-text-muted tabular-nums">{duration(e.activities.length ? doneSeconds(e) : e.plannedSeconds)}</span></span>
                         </div>
                       );
@@ -196,6 +203,7 @@ function Month({ from, to, month, entries, today, onOpen }) {
                   <div>{t.completed} of {t.sessions} planned</div>
                   <div>{duration(t.done)} / {duration(t.planned)}</div>
                   <div className="text-text-muted">+ {duration(t.extra)} extra</div>
+                  <div className="text-text-muted">• {duration(t.movement)} movement</div>
                 </td>
               </tr>
             );
@@ -209,14 +217,14 @@ function Month({ from, to, month, entries, today, onOpen }) {
 
 function Sports({ entries }) {
   const sports = [...new Set(entries.map((e) => e.sport))].map((sport) => ({ sport, ...totals(entries.filter((e) => e.sport === sport)) }))
-    .sort((a, b) => b.done + b.extra - a.done - a.extra);
+    .sort((a, b) => b.done + b.extra + b.movement - a.done - a.extra - a.movement);
   return (
     <Section title="By sport">
       <div className="overflow-x-auto"><table className="w-full text-sm mt-2 tabular-nums">
-        <thead className="text-text-muted"><tr>{['Sport', 'Sessions', 'Planned', 'Done', 'Extra'].map((h, i) => <th key={h} className={`py-1.5 pl-2 font-medium ${i ? 'text-right' : 'text-left'}`}>{h}</th>)}</tr></thead>
+        <thead className="text-text-muted"><tr>{['Sport', 'Sessions', 'Planned', 'Done', 'Extra', 'Movement'].map((h, i) => <th key={h} className={`py-1.5 pl-2 font-medium ${i ? 'text-right' : 'text-left'}`}>{h}</th>)}</tr></thead>
         <tbody className="divide-y divide-border">{sports.map((s) => (
           <tr key={s.sport}><td className="py-1.5 pl-2">{words(s.sport)}</td><td className="text-right">{s.sessions ? `${s.completed} of ${s.sessions}` : '–'}</td>
-            <td className="text-right">{s.planned ? duration(s.planned) : '–'}</td><td className="text-right">{s.done ? duration(s.done) : '–'}</td><td className="text-right">{s.extra ? duration(s.extra) : '–'}</td></tr>
+            <td className="text-right">{s.planned ? duration(s.planned) : '–'}</td><td className="text-right">{s.done ? duration(s.done) : '–'}</td><td className="text-right">{s.extra ? duration(s.extra) : '–'}</td><td className="text-right">{s.movement ? duration(s.movement) : '–'}</td></tr>
         ))}</tbody>
       </table></div>
       {sports.length === 0 && <p className="text-sm text-text-muted mt-2">Nothing planned or done.</p>}

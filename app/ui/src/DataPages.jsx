@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApi } from './api.js';
 import { day, duration, moment, number, weekday, words } from './format.js';
+import { CountsAs } from './CountsAs.jsx';
 import { Button, Modal, Notice, Pager, Table, inputStyle } from './ui.jsx';
 
 const SIZE = 50;
@@ -14,7 +15,7 @@ export function ActivitiesPage() {
     const timer = setTimeout(() => setQuery((q) => (q.search === text ? q : { ...q, search: text, offset: 0 })), 300);
     return () => clearTimeout(timer);
   }, [text]);
-  const { data, error } = useApi(`data/activities?${new URLSearchParams({ ...query, limit: SIZE })}`);
+  const { data, error, reload } = useApi(`data/activities?${new URLSearchParams({ ...query, limit: SIZE })}`);
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
@@ -34,6 +35,7 @@ export function ActivitiesPage() {
           { label: 'Date', render: (r) => day(r.day) },
           { label: 'Name', render: (r) => r.name ?? '–' },
           { label: 'Type', render: (r) => <span className="whitespace-nowrap">{words(r.type)}</span> },
+          { label: 'Counts as', render: (r) => <CountsAs activity={r} onChanged={reload} /> },
           { label: 'Duration', right: true, render: (r) => duration(r.durationSeconds) },
           { label: 'Distance', right: true, render: (r) => (Number(r.distanceKm) ? unit(r.distanceKm, 'km', 1) : '–') },
           { label: 'Climb', right: true, render: (r) => unit(r.elevationGain, 'm') },

@@ -5,7 +5,8 @@ import { z } from 'zod';
 import { addDays, loadPlan, loadTrends, today } from '../training.js';
 import * as db from '../db/connection.js';
 import { addNote, newNote, notesBetween, noteUpdate, openNotes, updateNote } from '../notes.js';
-import { sportGroup } from '../planning.js';
+import { classify, setLabel } from '../classify.js';
+import { sportGroup } from '../sports.js';
 import { HIDDEN_KINDS, shorten, withoutPrivate } from './private.js';
 
 const MAX_CHARS = 60_000;   // about 15,000 tokens: more only crowds the conversation
@@ -16,7 +17,8 @@ export const INSTRUCTIONS = `AI Coach holds the training and health data of one 
 - When the user tells you how they feel or why training went differently (illness, injury, stress, sleep, travel, how a session felt), save it with add_note and tell them in one line what you saved. Save what they said, not your conclusions. If something is unfinished, set followUpOn. Check the notes first: add to an existing one with update_note rather than making a second about the same thing.
 - Take notes into account when you judge training: missed sessions during illness are not a lack of discipline, and after illness building up gently comes before catching up.
 - The history is still being copied, newest first. Before "activitiesFrom" data is missing, which is not the same as no training. Say so when it matters.
-- Planned versus done: "missed" means no activity was found for it. The user may have done it on another day without starting the workout on the watch, so look at the notes and ask before drawing conclusions. "extra" means done without a plan, "unknown" means not copied yet.
+- Planned versus done: "missed" means no activity was found for it. The user may have done it on another day without starting the workout on the watch, so look at the notes and ask before drawing conclusions. "extra" means training without a plan, "unknown" means not copied yet.
+- Not everything recorded is training. "movement" is everyday activity, such as cycling with the children: it is good and it counts, but report it apart and never judge it as a training session. Each activity says whether it counts as training or movement and why. That is a proposal from heart rate, duration and load, unless the user decided. When the user says otherwise, use set_training_or_movement. When a recent one has "sure": false, you may ask.
 - Days are the user's local days, weeks start on Monday. Units are in the field names.
 - Answer in the user's language. This is training data, not a diagnosis: for complaints or odd values, point to a doctor.`;
 
@@ -40,23 +42,27 @@ const DAILY = `SELECT day::text AS day, steps::float, "restingHeartRate"::float 
 const ACTIVITY = `SELECT id, day::text AS day, "startTime", name, type, round("durationSeconds" / 60)::float AS "durationMinutes",
   round("distanceKm", 2)::float AS "distanceKm", round("elevationGain")::float AS "elevationGainM", "averageHeartRate"::float AS "averageHeartRateBpm",
   "maxHeartRate"::float AS "maxHeartRateBpm", "averagePower"::float AS "averagePowerW", "normalizedPower"::float AS "normalizedPowerW",
-  round("trainingLoad")::float AS "trainingLoad", calories::float FROM "Activities"`;
+  round("trainingLoad")::float AS "trainingLoad", calories::float, "workoutId", "aboveZone1Seconds"::float, label, "labelBy" FROM "Activities"`;
+const activityRow = ({ workoutId, aboveZone1Seconds, label, labelBy, ...a }) => ({ ...tidy(a), countsAs: classify({ type: a.type, seconds: a.durationMinutes * 60,
+  heartRate: a.averageHeartRateBpm, load: a.trainingLoad, workoutId, aboveZone1Seconds, label, labelBy }) });
 
 function totals(entries) {
-  const plan = entries.filter((e) => e.status !== 'extra'), count = (s) => plan.filter((e) => e.status === s).length;
-  const done = entries.flatMap((e) => e.activities), seconds = (list) => minutes(sum(list.flatMap((e) => e.activities), (a) => a.seconds));
+  const movement = entries.filter((e) => e.status === 'movement'), extra = entries.filter((e) => e.status === 'extra');
+  const plan = entries.filter((e) => !['extra', 'movement'].includes(e.status)), count = (s) => plan.filter((e) => e.status === s).length;
+  const done = [...plan, ...extra].flatMap((e) => e.activities), moved = movement.flatMap((e) => e.activities), seconds = (list) => minutes(sum(list.flatMap((e) => e.activities), (a) => a.seconds));
   return {
     sessionsPlanned: plan.length, sessionsDone: count('done'), sessionsMissed: count('missed'), sessionsAhead: count('planned'), sessionsUnknown: count('unknown'),
     plannedMinutes: minutes(sum(plan, (e) => e.plannedSeconds)), doneFromPlanMinutes: seconds(plan),
-    extraActivities: entries.length - plan.length, extraMinutes: seconds(entries.filter((e) => e.status === 'extra')),
-    distanceKm: round(sum(done, (a) => a.km)), trainingLoad: Math.round(sum(done, (a) => a.load)),
+    extraTrainingSessions: extra.length, extraTrainingMinutes: seconds(extra),
+    trainingKm: round(sum(done, (a) => a.km)), trainingLoad: Math.round(sum(done, (a) => a.load)),
+    movement: { activities: movement.length, minutes: seconds(movement), km: round(sum(moved, (a) => a.km)), load: Math.round(sum(moved, (a) => a.load)) },
   };
 }
 const planEntry = (e) => tidy({
   day: e.day, status: e.status, sport: e.sport, name: e.name, plannedDay: e.plannedDay === e.day ? null : e.plannedDay,
   plannedMinutes: minutes(e.plannedSeconds),
   activities: e.activities.length ? e.activities.map((a) => tidy({ id: a.id, name: a.name, type: a.type, minutes: minutes(a.seconds),
-    distanceKm: a.km ? round(a.km, 2) : null, averageHeartRateBpm: a.heartRate, trainingLoad: round(a.load, 0) })) : null,
+    distanceKm: a.km ? round(a.km, 2) : null, averageHeartRateBpm: a.heartRate, trainingLoad: round(a.load, 0), countsAs: a.countsAs })) : null,
 });
 const noteEntry = (n) => tidy({ id: n.id, kind: n.kind, text: n.text, fromDay: n.fromDay, toDay: n.toDay, score: n.score, activityId: n.activityId,
   status: n.status, followUpOn: n.followUpOn, followUpQuestion: n.followUpQuestion, answers: n.updates.filter((u) => u.text).map((u) => ({ day: u.at.slice(0, 10), text: u.text })) });
@@ -113,7 +119,7 @@ export const TOOLS = [
   },
   {
     name: 'get_training_plan', title: 'Planned versus done',
-    description: 'Every planned workout and every activity per day, matched: done, missed, planned (still to come), extra (done without a plan) or unknown. With totals. At most 100 days; for longer periods use get_training_summary.',
+    description: 'Every planned workout and every activity per day, matched: done, missed, planned (still to come), extra (training without a plan), movement (everyday activity, not training) or unknown. With totals. At most 100 days; for longer periods use get_training_summary.',
     input: range,
     async run(args) {
       checkRange(args, 100);
@@ -136,7 +142,8 @@ export const TOOLS = [
         periods: [...periods].map(([start, list]) => ({ start, ...totals(list),
           sports: Object.fromEntries([...Map.groupBy(list, (e) => e.sport)].map(([sport, part]) => [sport, {
             activities: sum(part, (e) => e.activities.length), minutes: minutes(sum(part.flatMap((e) => e.activities), (a) => a.seconds)),
-            distanceKm: round(sum(part.flatMap((e) => e.activities), (a) => a.km)) }])) })),
+            distanceKm: round(sum(part.flatMap((e) => e.activities), (a) => a.km)),
+            ofWhichMovementMinutes: minutes(sum(part.filter((e) => e.status === 'movement').flatMap((e) => e.activities), (a) => a.seconds)) }])) })),
       };
     },
   },
@@ -158,7 +165,7 @@ export const TOOLS = [
         db.query(`${ACTIVITY} WHERE ${where} ORDER BY "startTime" DESC LIMIT $5 OFFSET $6`, [...filter, limit, offset]),
         db.queryOne(`SELECT count(*)::int AS n FROM "Activities" WHERE ${where}`, filter),
       ]);
-      return { total: total.n, offset, activities: rows.rows.map(tidy) };
+      return { total: total.n, offset, activities: rows.rows.map(activityRow) };
     },
   },
   {
@@ -171,7 +178,7 @@ export const TOOLS = [
       if (!activity) throw explain('No activity with that id.');
       const { rows } = await db.query(`SELECT kind, payload FROM "RawRecords" WHERE source = 'garmin' AND key = $1 AND status = 'ok' AND kind = ANY($2)`,
         [id, parts.map((p) => PARTS[p])]);
-      const result = { activity: tidy(activity) };
+      const result = { activity: activityRow(activity) };
       for (const part of parts) {
         let payload = rows.find((r) => r.kind === PARTS[part])?.payload;
         if (payload && part === 'series') {
@@ -203,6 +210,16 @@ export const TOOLS = [
       return { activitiesFrom: syncedFrom, decoupling: decoupling && { percent: round(decoupling.value), day: decoupling.day, distanceKm: round(decoupling.km) },
         runs: runs.map((r) => tidy({ id: r.id, day: r.day, distanceKm: round(r.km), minutes: minutes(r.seconds), averageHeartRateBpm: r.heartRate, easy: r.easy,
           efficiency: round(r.efficiency, 3), cadenceSpm: round(r.cadence, 0), groundContactMs: round(r.groundContact, 0) })) };
+    },
+  },
+  {
+    name: 'set_training_or_movement', title: 'Training or movement', writes: true,
+    description: 'Records that activities were real training, or only movement that was recorded (a ride with the children, going somewhere). Use it when the user says so. "automatic" goes back to the proposal.',
+    input: { ids: z.array(z.string()).min(1).max(100).describe('Activity ids'), as: z.enum(['training', 'movement', 'automatic']) },
+    async run({ ids, as }, { by }) {
+      const changed = await setLabel('garmin', ids, as === 'automatic' ? null : as, by);
+      if (!changed.length) throw explain('No activity with that id.');
+      return { changed, as, ...(changed.length < ids.length && { notFound: ids.filter((i) => !changed.includes(i)) }) };
     },
   },
   {

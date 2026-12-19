@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decoupling, matchPlan, plannedSeconds, sportGroup } from '../src/planning.js';
+import { classify } from '../src/classify.js';
+import { decoupling, matchPlan, plannedSeconds } from '../src/planning.js';
+import { sportGroup } from '../src/sports.js';
 
 const plan = (id, day, more) => ({ id, workoutId: id * 10, day, name: `Plan ${id}`, sport: 'running', seconds: 3600, ...more });
 const act = (id, day, more) => ({ id: String(id), day, name: `Run ${id}`, type: 'running', seconds: 3500, workoutId: null, workout: null, startTime: `${day} 08:00:00`, ...more });
@@ -48,6 +50,31 @@ test('missed, planned and unknown', () => {
 test('cancelled workouts are dropped, done ones without a link are kept', () => {
   const remembered = [plan(1, '2026-12-15'), plan(2, '2026-12-16'), plan(3, '2026-12-25')];
   assert.deepEqual(match({ remembered, activities: [act(1, '2026-12-16')] }).map((e) => [e.name, e.status]), [['Plan 2', 'done']]);
+});
+
+test('training or movement', () => {
+  const c = (type, min, heartRate, above, load, more) => { const r = classify({ type, seconds: min * 60, heartRate, aboveZone1Seconds: above * 60, load, ...more }); return `${r.as}${r.sure ? '' : '?'}`; };
+  assert.equal(c('cycling', 18, 116, 1, 26), 'movement');
+  assert.equal(c('cycling', 19, 105, 0, 10), 'movement');
+  assert.equal(c('cycling', 52, 113, 2, 28), 'movement?');
+  assert.equal(c('hiking', 41, 105, 0, 12), 'movement');
+  assert.equal(c('road_biking', 84, 138, 76, 151), 'training');
+  assert.equal(c('road_biking', 56, 115, 4, 37), 'training?');
+  assert.equal(c('e_bike_fitness', 66, 114, 2, 28, { workoutId: '5' }), 'training');
+  assert.equal(c('indoor_cycling', 30, 110, 0, 10), 'training');
+  assert.equal(c('yoga', 13, 75, 0, 0), 'training');
+  assert.equal(c('running', 44, 137, 20, 78), 'training');
+  assert.equal(c('running', 2, 148, 1, 13), 'movement?');
+  assert.equal(c('road_biking', 16, null, 0, 8), 'movement?');
+  assert.equal(c('cycling', 18, 116, 1, 26, { label: 'training', labelBy: 'You' }), 'training');
+});
+
+test('movement is apart and does not tick off a planned workout', () => {
+  const ride = act(1, '2026-12-15', { type: 'cycling', seconds: 1100, heartRate: 110, load: 12, aboveZone1Seconds: 0 });
+  const calendar = [plan(1, '2026-12-15', { sport: 'cycling' })];
+  assert.deepEqual(match({ calendar, activities: [ride] }).map((e) => e.status).sort(), ['missed', 'movement']);
+  assert.deepEqual(match({ calendar, activities: [{ ...ride, label: 'training', labelBy: 'You' }] }).map((e) => e.status), ['done']);
+  assert.deepEqual(match({ activities: [{ ...ride, workoutId: 9, label: 'movement', labelBy: 'You' }] }).map((e) => e.status), ['movement']);
 });
 
 test('sports are grouped', () => {

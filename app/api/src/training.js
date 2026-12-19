@@ -28,10 +28,9 @@ export async function loadPlan(from, to) {
               WHERE r.source = 'garmin' AND r.kind = 'planned_workout' AND r.status = 'ok' AND r.day BETWEEN $1 AND $2`, range),
     db.query(`SELECT a.source, a.id, a.day::text AS day, a."startTime", a.name, a.type, a."durationSeconds"::float AS seconds,
                      a."distanceKm"::float AS km, a."averageHeartRate"::float AS "heartRate", a."trainingLoad"::float AS load,
-                     r.payload->>'workoutId' AS "workoutId",
+                     a."workoutId", a."aboveZone1Seconds"::float, a.label, a."labelBy",
                      CASE WHEN w.key IS NOT NULL THEN jsonb_build_object('name', w.payload#>>'{0,workoutName}', 'steps', w.payload#>'{0,steps}') END AS workout
               FROM "Activities" a
-              JOIN "RawRecords" r ON r.source = a.source AND r.kind = 'activity' AND r.key = a.id
               LEFT JOIN "RawRecords" w ON w.source = a.source AND w.kind = 'activity_workouts' AND w.key = a.id AND w.status = 'ok'
               WHERE a.day BETWEEN $1 AND $2 ORDER BY a."startTime"`, range),
     db.queryOne(`SELECT (SELECT min(day)::text FROM "Activities") AS "syncedFrom",
