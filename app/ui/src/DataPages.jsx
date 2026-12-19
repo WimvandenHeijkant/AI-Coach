@@ -75,7 +75,7 @@ export function DailyPage() {
 }
 
 // Everything stored about one activity or day, exactly as Garmin sent it.
-function RecordsDialog({ title, source, id, onClose }) {
+export function RecordsDialog({ title, source, id, onClose }) {
   const { data, error } = useApi(`data/records/${source}/${encodeURIComponent(id)}`);
   const [selected, setSelected] = useState(null);
   const record = data?.find((r) => r.kind === selected) ?? data?.[0];

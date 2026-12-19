@@ -32,7 +32,7 @@
       "description": "Weigh-ins, blood pressure, glucose, food, drinking and lifestyle logging.",
       "kinds": ["weigh_ins", "blood_pressure", "hydration", "nutrition", "glucose", "lifestyle_logging"] },
     { "id": "planning", "label": "Planning", "description": "Planned workouts, events, training plans, goals and courses.",
-      "kinds": ["scheduled_workouts", "calendar_events", "workouts", "training_plans", "primary_event", "goals", "courses"] },
+      "kinds": ["scheduled_workouts", "planned_workout", "calendar_events", "workouts", "training_plans", "primary_event", "goals", "courses"] },
     { "id": "account", "label": "Profile and devices", "description": "Settings, heart rate and power zones, devices, gear and badges.",
       "kinds": ["user_profile", "user_settings", "personal_information", "current_biometrics", "heart_rate_zones", "power_zones",
                 "devices", "historical_devices", "sensors", "gear", "gear_stats", "earned_badges",

@@ -1,0 +1,101 @@
+// Planned versus done. Garmin removes a planned workout from the calendar once
+// it is done, so the plan has two halves: what is still on the calendar, and the
+// workout attached to each activity. No database here, so it can be tested.
+
+const GROUPS = [
+  [/cycl|bik|ride/, 'cycling'], [/run/, 'running'], [/swim/, 'swimming'],
+  [/walk|hik/, 'walking'], [/strength/, 'strength'],
+];
+export const sportGroup = (type) => GROUPS.find(([pattern]) => pattern.test(type ?? ''))?.[1] ?? (type || 'other');
+
+// The planned time of a workout from its steps, or null when a step has no set time.
+// A repeat step says: do everything from step `durationValue` on, `targetValue` times in total.
+export function plannedSeconds(steps) {
+  if (!Array.isArray(steps) || !steps.length) return null;
+  const at = [];   // [stepIndex, seconds so far before this step]
+  let total = 0;
+  for (const [i, step] of steps.entries()) {
+    const index = step.stepIndex ?? i;
+    at.push([index, total]);
+    if (step.durationType === 'TIME') total += step.durationValue ?? 0;
+    else if (step.durationType === 'REPEAT_UNTIL_STEPS_CMPLT') {
+      const start = at.find(([n]) => n === step.durationValue);
+      if (!start) return null;
+      total += (total - start[1]) * Math.max((step.targetValue ?? 1) - 1, 0);
+    } else if (!(step.durationType === 'OPEN' && i === steps.length - 1)) return null;
+  }
+  return total || null;
+}
+
+// calendar:   [{ id, workoutId, day, name, sport, seconds }] still on the Garmin calendar
+// remembered: the same, for every planned workout ever seen there
+// activities: [{ id, day, type, seconds, workoutId, workout: { name, steps } | null, ... }]
+// syncedFrom: first day whose activities are in; before it nothing can be called missed
+export function matchPlan({ calendar, remembered, activities, today, syncedFrom }) {
+  const entries = [], used = new Set();
+  const known = new Map([...remembered, ...calendar].map((p) => [String(p.workoutId), p]));
+  const onCalendar = new Set(calendar.map((p) => String(p.id)));
+  const strip = ({ workout: _w, workoutId: _i, ...a }) => ({ ...a, sport: sportGroup(a.type) });
+
+  // 1. Activities recorded from a workout. Two recordings of one workout on one day belong together.
+  const linked = new Map();
+  for (const a of activities) {
+    if (a.workoutId == null) continue;
+    used.add(a.id);
+    const key = `${a.workoutId} ${a.day}`;
+    if (linked.has(key)) { linked.get(key).activities.push(strip(a)); continue; }
+    const plan = known.get(String(a.workoutId));
+    linked.set(key, {
+      status: 'done', day: a.day, plannedDay: plan?.day ?? null,
+      name: plan?.name ?? a.workout?.name ?? a.name, sport: sportGroup(plan?.sport ?? a.type),
+      plannedSeconds: plan?.seconds ?? plannedSeconds(a.workout?.steps), activities: [strip(a)],
+    });
+  }
+  entries.push(...linked.values());
+  const done = new Set(activities.map((a) => a.workoutId).filter((id) => id != null).map(String));
+
+  // 2. Other planned workouts: done if the same sport was recorded that day.
+  const rest = [...calendar, ...remembered.filter((p) => !onCalendar.has(String(p.id)))];
+  for (const p of rest) {
+    if (done.has(String(p.workoutId))) continue;
+    const sport = sportGroup(p.sport);
+    const match = p.day <= today && activities
+      .filter((a) => !used.has(a.id) && a.day === p.day && sportGroup(a.type) === sport)
+      .sort((a, b) => Math.abs(a.seconds - (p.seconds ?? 0)) - Math.abs(b.seconds - (p.seconds ?? 0)))[0];
+    // Gone from the calendar without an activity: moved or cancelled, so no longer planned.
+    if (!match && !onCalendar.has(String(p.id))) continue;
+    if (match) used.add(match.id);
+    const open = p.day >= today ? 'planned' : syncedFrom && p.day >= syncedFrom ? 'missed' : 'unknown';
+    entries.push({ status: match ? 'done' : open, day: p.day, plannedDay: p.day, name: p.name, sport,
+      plannedSeconds: p.seconds ?? null, activities: match ? [strip(match)] : [] });
+  }
+
+  // 3. Everything else was not planned.
+  for (const a of activities) {
+    if (!used.has(a.id)) {
+      entries.push({ status: 'extra', day: a.day, plannedDay: null, name: a.name, sport: sportGroup(a.type),
+        plannedSeconds: null, activities: [strip(a)] });
+    }
+  }
+  const time = (e) => e.activities[0]?.startTime ?? `${e.day} 99`;
+  return entries.sort((a, b) => a.day.localeCompare(b.day) || time(a).localeCompare(time(b)));
+}
+
+// How much speed per heartbeat drops from the first to the second half of a run, in percent.
+// Null for a run that was not steady: slowing down or walking would look like drift.
+export function decoupling(series) {
+  const index = Object.fromEntries((series?.metricDescriptors ?? []).map((d) => [d.key, d.metricsIndex]));
+  const [t, hr, v] = ['sumDuration', 'directHeartRate', 'directSpeed'].map((k) => index[k]);
+  if (t == null || hr == null || v == null) return null;
+  const points = (series.activityDetailMetrics ?? []).map((p) => p.metrics)
+    .filter((m) => m[t] != null && m[hr] > 0 && m[v] != null);
+  if (points.length < 20) return null;
+  const middle = (points[0][t] + points.at(-1)[t]) / 2;
+  const mean = (part, k) => part.reduce((n, m) => n + m[k], 0) / part.length;
+  const halves = [points.filter((m) => m[t] < middle), points.filter((m) => m[t] >= middle)];
+  if (halves.some((half) => !half.length)) return null;
+  const speed = halves.map((half) => mean(half, v));
+  if (!(Math.abs(speed[1] / speed[0] - 1) <= 0.1)) return null;
+  const [first, second] = halves.map((half, i) => speed[i] / mean(half, hr));
+  return (first / second - 1) * 100;
+}

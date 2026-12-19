@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { decoupling, matchPlan, plannedSeconds, sportGroup } from '../src/planning.js';
+
+const plan = (id, day, more) => ({ id, workoutId: id * 10, day, name: `Plan ${id}`, sport: 'running', seconds: 3600, ...more });
+const act = (id, day, more) => ({ id: String(id), day, name: `Run ${id}`, type: 'running', seconds: 3500, workoutId: null, workout: null, startTime: `${day} 08:00:00`, ...more });
+const match = (o) => matchPlan({ calendar: [], remembered: [], activities: [], today: '2026-12-19', syncedFrom: '2026-01-01', ...o });
+
+test('planned time includes repeats and an open last step', () => {
+  const T = (stepIndex, durationValue) => ({ stepIndex, durationType: 'TIME', durationValue });
+  const steps = [T(0, 600), T(1, 1500), T(2, 40), T(3, 40),
+    { stepIndex: 4, durationType: 'REPEAT_UNTIL_STEPS_CMPLT', durationValue: 2, targetValue: 10 }, T(5, 600), { stepIndex: 6, durationType: 'OPEN' }];
+  assert.equal(plannedSeconds(steps), 600 + 1500 + 800 + 600);
+  assert.equal(plannedSeconds([{ durationType: 'DISTANCE', durationValue: 1000 }]), null);
+  assert.equal(plannedSeconds(undefined), null);
+});
+
+test('a workout that left the calendar is still planned and done', () => {
+  const [e] = match({ activities: [act(1, '2026-12-16', { workoutId: 99, workout: { name: 'Long', steps: [{ durationType: 'TIME', durationValue: 4200 }] } })] });
+  assert.deepEqual([e.status, e.name, e.plannedSeconds, e.plannedDay], ['done', 'Long', 4200, null]);
+});
+
+test('done on another day: one entry, on the day it was done', () => {
+  const p = plan(1, '2026-12-15');
+  for (const source of [{ calendar: [p] }, { remembered: [p] }]) {
+    const entries = match({ ...source, activities: [act(1, '2026-12-16', { workoutId: 10 })] });
+    assert.deepEqual(entries.map((e) => [e.status, e.day, e.plannedDay]), [['done', '2026-12-16', '2026-12-15']]);
+  }
+});
+
+test('two recordings of one workout are one session', () => {
+  const entries = match({ activities: [act(1, '2026-12-16', { workoutId: 5 }), act(2, '2026-12-16', { workoutId: 5 })] });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].activities.length, 2);
+});
+
+test('same sport on the same day counts once', () => {
+  const entries = match({ calendar: [plan(1, '2026-12-15'), plan(2, '2026-12-15')], activities: [act(1, '2026-12-15')] });
+  assert.deepEqual(entries.map((e) => e.status).sort(), ['done', 'missed']);
+  assert.equal(match({ calendar: [plan(1, '2026-12-15', { sport: 'cycling' })], activities: [act(1, '2026-12-15')] }).filter((e) => e.status === 'extra').length, 1);
+});
+
+test('missed, planned and unknown', () => {
+  const entries = match({ syncedFrom: '2026-12-01', calendar: [plan(1, '2026-11-30'), plan(2, '2026-12-18'), plan(3, '2026-12-19'), plan(4, '2026-12-21')] });
+  assert.deepEqual(entries.map((e) => e.status), ['unknown', 'missed', 'planned', 'planned']);
+});
+
+test('cancelled workouts are dropped, done ones without a link are kept', () => {
+  const remembered = [plan(1, '2026-12-15'), plan(2, '2026-12-16'), plan(3, '2026-12-25')];
+  assert.deepEqual(match({ remembered, activities: [act(1, '2026-12-16')] }).map((e) => [e.name, e.status]), [['Plan 2', 'done']]);
+});
+
+test('sports are grouped', () => {
+  assert.deepEqual(['road_biking', 'e_bike_fitness', 'trail_running', 'hiking', 'yoga', null].map(sportGroup),
+    ['cycling', 'cycling', 'running', 'walking', 'yoga', 'other']);
+});
+
+test('decoupling', () => {
+  const series = { metricDescriptors: ['sumDuration', 'directHeartRate', 'directSpeed'].map((key, metricsIndex) => ({ key, metricsIndex })),
+    activityDetailMetrics: Array.from({ length: 40 }, (_, i) => ({ metrics: [i * 60, i < 20 ? 140 : 147, 2.5] })) };
+  assert.ok(Math.abs(decoupling(series) - 5) < 0.01);
+  assert.equal(decoupling({}), null);
+  series.activityDetailMetrics.slice(20).forEach((p) => { p.metrics[2] = 1.8; });
+  assert.equal(decoupling(series), null, 'a run that slows down says nothing');
+});

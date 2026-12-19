@@ -2,18 +2,20 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api } from './api.js';
 import CrawlersPage from './CrawlersPage.jsx';
+import DashboardPage from './DashboardPage.jsx';
 import { AuthPage, SignIn } from './Auth.jsx';
 import { ActivitiesPage, DailyPage } from './DataPages.jsx';
 import { Notice } from './ui.jsx';
 import './index.css';
 
 const PAGES = {
+  dashboard: ['Dashboard', DashboardPage],
   activities: ['Activities', ActivitiesPage],
   daily: ['Daily values', DailyPage],
   crawlers: ['Crawlers', CrawlersPage],
   authentication: ['Authentication', AuthPage],
 };
-const fromHash = () => (PAGES[window.location.hash.slice(1)] ? window.location.hash.slice(1) : 'crawlers');
+const fromHash = () => (PAGES[window.location.hash.slice(1)] ? window.location.hash.slice(1) : 'dashboard');
 const prefersDark = () => (localStorage.getItem('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
 
 function App() {

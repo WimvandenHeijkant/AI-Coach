@@ -18,6 +18,11 @@
   --ia-danger: #b91c1c;
   --ia-info: #1d4ed8;
   --ia-focus-ring: var(--ia-primary);
+  /* Chart colours: checked for contrast and colour blindness on the surface colour. */
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-neutral: #c4c8ce;
   color-scheme: light;
 }
 .dark {
@@ -35,6 +40,10 @@
   --ia-danger: #fca5a5;
   --ia-info: #93c5fd;
   --ia-focus-ring: #60a5fa;
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-neutral: #7b8492;
   color-scheme: dark;
 }
 @theme inline {

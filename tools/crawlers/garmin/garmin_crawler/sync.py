@@ -153,9 +153,11 @@ class Sync:
         self.errors_in_row = self.kind_errors[kind] = 0
         return True, payload if isinstance(payload, bytes) else clean(payload)
 
-    def get(self, kind, key, day, call, *args, empty=is_empty):
+    def get(self, kind, key, day, call, *args, empty=is_empty, after=None):
         ok, payload = self.attempt(kind, key, day, call, *args)
         if ok:
+            if after:
+                after(kind, payload)
             self.put(kind, key, day, "empty" if empty(payload) else "ok", payload, fingerprint(payload))
         return ok
 
@@ -173,6 +175,8 @@ class Sync:
         for block in range(current + 1, current + 4):
             self.one_block(block, kinds.FUTURE_RANGES)
         self.one_block(current, kinds.RANGES)
+        for block in range(current - 1, current - 14, -1):   # a year of planning, before the long phases
+            self.one_block(block, (kinds.SCHEDULE,))
 
     def snapshots(self):
         key = self.today.isoformat()
@@ -272,9 +276,21 @@ class Sync:
                 continue
             if self.needed(kind, start.isoformat(), last):
                 end = last if kind in kinds.FUTURE_RANGES else min(last, self.today)
+                empty = is_empty
+                if kind == "daily_steps":
+                    empty = no_steps
+                elif kind in kinds.FUTURE_RANGES:   # an emptied calendar must replace the old one
+                    empty = lambda p: p is None
                 self.get(kind, start.isoformat(), start.isoformat(), kinds.RANGES[kind],
-                         start.isoformat(), end.isoformat(),
-                         empty=no_steps if kind == "daily_steps" else is_empty)
+                         start.isoformat(), end.isoformat(), empty=empty, after=self.remember_planned)
+
+    def remember_planned(self, kind, payload):
+        if kind != kinds.SCHEDULE or not isinstance(payload, list):
+            return
+        for entry in payload:
+            key, hash_ = entry.get("workoutScheduleId"), fingerprint(entry)
+            if key and (self.state(kinds.PLANNED_WORKOUT).get(str(key)) or {}).get("hash") != hash_:
+                self.put(kinds.PLANNED_WORKOUT, str(key), entry.get("calendarDate"), "ok", entry, hash_)
 
     def oldest_activity_day(self):
         self.flush()

@@ -69,6 +69,10 @@ RANGES = {
 }
 # Also fetched for the weeks ahead: what is planned.
 FUTURE_RANGES = ("calendar_events", "scheduled_workouts")
+# Garmin removes a planned workout once it is done, and with it the day it was
+# planned for. So each one we see is also kept under its own id.
+SCHEDULE = "scheduled_workouts"
+PLANNED_WORKOUT = "planned_workout"
 
 # Fetched per day. The summary comes first: if it shows the watch was not worn,
 # the others are skipped for that day.

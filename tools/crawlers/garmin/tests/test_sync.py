@@ -199,7 +199,7 @@ def test_helpers():
 # ── settings from the GUI ────────────────────────────────────────────────
 def test_every_kind_is_in_exactly_one_group():
     listed = [k for g in MANIFEST["groups"] for k in g["kinds"]]
-    known = [*kinds.SNAPSHOTS, *kinds.RANGES, *kinds.DAILY, *kinds.ACTIVITY_DETAILS, kinds.ACTIVITY, kinds.ACTIVITY_FILE]
+    known = [*kinds.SNAPSHOTS, *kinds.RANGES, *kinds.DAILY, *kinds.ACTIVITY_DETAILS, kinds.ACTIVITY, kinds.ACTIVITY_FILE, kinds.PLANNED_WORKOUT]
     assert sorted(listed) == sorted(known)
 
 
@@ -234,3 +234,18 @@ def test_login_problem_never_shows_library_text():
     secret = GarminConnectAuthenticationError("bad password for me@example.com")
     assert "me@example.com" not in login_problem(secret)
     assert "too many" in login_problem(fakes.rate_error)
+
+
+def test_planned_workouts_are_kept_after_garmin_removes_them():
+    g, api = FakeGarmin(), MemoryApi()
+    entry = {"workoutScheduleId": 7, "calendarDate": "2026-12-18", "workout": {"workoutId": 70}}
+    plan = [entry]
+    g._get_scheduled_workouts_by_period = lambda a, b: [e for e in plan if a <= e["calendarDate"] <= b]
+    with mock.patch.object(fakes, "SPECIAL", fakes.SPECIAL | {"get_scheduled_workouts_by_period"}):
+        run(g, api, max_hours=0)
+        block = next(r for k, r in api.rows.items() if k[0] == "scheduled_workouts" and r["payload"])
+        assert block["payload"] == [entry]
+        plan.clear()
+        run(g, api, max_hours=0)
+    assert not any(r["payload"] for k, r in api.rows.items() if k[0] == "scheduled_workouts")
+    assert api.rows[("planned_workout", "7")]["day"] == "2026-12-18"
