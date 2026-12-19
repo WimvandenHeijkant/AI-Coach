@@ -5,14 +5,16 @@ import { number } from './format.js';
 import { average, axis, EVER } from './period.js';
 import { SectionHeader, usePeriod } from './PeriodBar.jsx';
 import { None, Section, Tile } from './tiles.jsx';
+import { Notice } from './ui.jsx';
 
 const date = (day) => `${dayMonth(day)} ${day.slice(0, 4)}`;
 
-// Hidden until there is a weigh-in.
 export function Weight() {
-  const { data } = useApi('data/weight', 60000);
+  const { data, error } = useApi('data/weight', 60000);
   const control = usePeriod('1y');
-  if (!data?.weighIns.length) return null;
+  if (error && !data) return <Notice tone="danger">{error}</Notice>;
+  if (!data) return null;
+  if (!data.weighIns.length) return <None>No weigh-ins yet. Connect Withings under Crawlers to see your weight here.</None>;
   const { weighIns } = data, first = weighIns[0].day, to = control.to, from = control.from === EVER ? first : control.from;
   const shown = weighIns.filter((w) => w.day >= from && w.day <= to), last = shown.at(-1), span = Math.max(daysBetween(from, to), 1), months = axis(from, to);
   // The first and the last week with weigh-ins in this period: single days say little.

@@ -22,11 +22,15 @@ const PAGES = {
   authentication: ['Authentication', AuthPage, 'optional'],
 };
 const OPTIONAL = Object.entries(PAGES).filter(([, p]) => p[2]).map(([id, [label]]) => ({ id, label }));
-const fromHash = () => (PAGES[window.location.hash.slice(1)] ? window.location.hash.slice(1) : 'dashboard');
+// '#dashboard/load' is the page dashboard, opened at load.
+const fromHash = () => {
+  const [page, ...path] = window.location.hash.slice(1).split('/');
+  return PAGES[page] ? { page, path } : { page: 'dashboard', path: [] };
+};
 const prefersDark = () => (localStorage.getItem('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
 
 function App() {
-  const [page, setPage] = useState(fromHash);
+  const [{ page, path }, setRoute] = useState(fromHash);
   const [dark, setDark] = useState(prefersDark);
   const [auth, setAuth] = useState(null);
   const [visible, setVisible] = useState([]);
@@ -38,7 +42,7 @@ function App() {
     return () => window.removeEventListener('signed-out', load);
   }, []);
   useEffect(() => {
-    const update = () => setPage(fromHash());
+    const update = () => setRoute(fromHash());
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
   }, []);
@@ -81,7 +85,7 @@ function App() {
       </header>
       <main className="max-w-7xl mx-auto p-4 sm:p-6">
         {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
-        {signedIn ? <Page auth={auth} /> : auth && <SignIn />}
+        {signedIn ? <Page auth={auth} path={path} /> : auth && <SignIn />}
       </main>
     </>
   );

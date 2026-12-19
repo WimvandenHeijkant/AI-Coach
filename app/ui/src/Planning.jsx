@@ -1,0 +1,257 @@
+import { useState } from 'react';
+import { api, useApi } from './api.js';
+import { ColumnChart } from './charts.jsx';
+import { RecordsDialog } from './DataPages.jsx';
+import { addDays, dayMonth, days, monday, period, shift, shortWeekday, weekNumber } from './dates.js';
+import { duration, number, words } from './format.js';
+import { CountsAs } from './CountsAs.jsx';
+import { localToday } from './period.js';
+import { Section, Tile } from './tiles.jsx';
+import { Button, Card, Notice } from './ui.jsx';
+
+const PLANNED = { id: 'planned', label: 'Planned', color: 'var(--chart-neutral)' };
+const DONE = { id: 'done', label: 'Done from plan', color: 'var(--chart-1)' };
+const EXTRA = { id: 'extra', label: 'Extra training', color: 'var(--chart-3)' };
+const MOVEMENT = { id: 'movement', label: 'Movement', color: 'var(--chart-2)' };
+export const STATUS = {
+  done: ['✓', 'Done', 'text-success'], missed: ['✗', 'Not done', 'text-danger'], planned: ['○', 'Planned', 'text-text-muted'],
+  extra: ['+', 'Extra training', 'text-success'], movement: ['•', 'Movement', 'text-text-muted'], unknown: ['?', 'Not synced yet', 'text-text-muted'],
+  skipped: ['–', 'Skipped', 'text-text-muted'], other: ['◇', 'Not training', 'text-text-muted'],
+};
+
+const sum = (list, value) => list.reduce((n, x) => n + (value(x) ?? 0), 0);
+const doneSeconds = (entry) => sum(entry.activities, (a) => a.seconds);
+export const within = (entries, from, to) => entries.filter((e) => e.day >= from && e.day <= to);
+export function totals(entries) {
+  const of = (status) => entries.filter((e) => e.status === status);
+  const plan = entries.filter((e) => !['extra', 'movement', 'skipped', 'other'].includes(e.status)), load = (list) => sum(list.flatMap((e) => e.activities), (a) => a.load);
+  return {
+    sessions: plan.length, completed: plan.filter((e) => e.status === 'done').length,
+    missed: plan.filter((e) => e.status === 'missed').length, ahead: plan.filter((e) => e.status === 'planned').length,
+    planned: sum(plan, (e) => e.plannedSeconds), done: sum(plan, doneSeconds),
+    skipped: of('skipped').length, extras: of('extra').length, extra: sum(of('extra'), doneSeconds), load: load([...plan, ...of('extra')]),
+    movements: of('movement').length, movement: sum(of('movement'), doneSeconds), movementLoad: load(of('movement')),
+  };
+}
+const hours = (seconds) => seconds / 3600;
+
+// ── planned and done ─────────────────────────────────────────────────────
+// start: the day whose week opens first.
+export function Planning({ start }) {
+  const local = localToday();
+  const [{ view, day }, setPeriod] = useState({ view: 'week', day: start ?? local });
+  const [open, setOpen] = useState(null);
+  const p = period(view, day);
+  // The month view shows whole weeks.
+  const from = view === 'month' ? monday(p.from) : p.from, to = view === 'month' ? addDays(monday(p.to), 6) : p.to;
+  const { data, error, reload } = useApi(`data/planning?from=${from}&to=${to}`, 60000);
+  const current = data?.from === from && data?.to === to;
+  const entries = data ? within(data.entries, p.from, p.to) : [];
+  const t = totals(entries), due = t.completed + t.missed;
+  const go = (next) => setPeriod((old) => ({ ...old, ...next }));
+  return (
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="text-xl font-bold mr-auto">{p.title}{p.subtitle && <span className="ml-3 text-sm font-normal text-text-muted">{p.subtitle}</span>}</h2>
+        <div className="flex gap-1">
+          <Button aria-label={`Previous ${view}`} onClick={() => go({ day: shift(view, day, -1) })}>‹</Button>
+          <Button onClick={() => go({ day: local })}>Today</Button>
+          <Button aria-label={`Next ${view}`} onClick={() => go({ day: shift(view, day, 1) })}>›</Button>
+        </div>
+        <div role="group" aria-label="Period" className="flex gap-1">
+          {['week', 'month', 'year'].map((v) => <Button key={v} variant={v === view ? 'primary' : 'subtle'} aria-pressed={v === view} onClick={() => go({ view: v })}>{words(v)}</Button>)}
+        </div>
+      </div>
+      {error && <Notice tone="danger">{error}</Notice>}
+      {current && data.syncedFrom && p.from < data.syncedFrom && (
+        <Notice>Activities are in from {dayMonth(data.syncedFrom)} {data.syncedFrom.slice(0, 4)}. Anything earlier is not complete while the sync works back.</Notice>
+      )}
+      {current && !data.syncedFrom && <Notice>No activities yet. They appear here once the Garmin sync has fetched them.</Notice>}
+      {current && data.calendarFrom && p.from < data.calendarFrom && (
+        <Notice>Garmin’s calendar goes back to {dayMonth(data.calendarFrom)} {data.calendarFrom.slice(0, 4)}. Before that, only workouts you did are known, not the ones you missed.</Notice>
+      )}
+      {data && (
+        <div className={`space-y-4 ${current ? '' : 'opacity-50'}`}>
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+            <Tile label="Planned sessions done" value={t.sessions ? `${t.completed} of ${t.sessions}` : '–'}>
+              {t.sessions ? [due > 0 && `${Math.round(100 * t.completed / due)}% of those due`, t.missed > 0 && `${t.missed} not done`, t.skipped > 0 && `${t.skipped} skipped`, t.ahead > 0 && `${t.ahead} to go`].filter(Boolean).join(' · ') : 'Nothing planned'}
+            </Tile>
+            <Tile label="Time from plan" value={duration(t.done)}>{t.sessions ? `of ${duration(t.planned)} planned` : 'Nothing planned'}</Tile>
+            <Tile label="Extra training" value={duration(t.extra)}>{t.extras} {t.extras === 1 ? 'session' : 'sessions'} without a plan</Tile>
+            <Tile label="All training" value={duration(t.done + t.extra)}>Load {number(t.load)}</Tile>
+            <Tile label="Movement" value={duration(t.movement)}>{t.movements} recorded, load {number(t.movementLoad)}</Tile>
+          </div>
+          {view === 'week' && <Week from={p.from} entries={entries} today={data.today} onOpen={setOpen} onChanged={reload} />}
+          {view === 'month' && <Month {...{ from, to }} month={p.from.slice(0, 7)} entries={data.entries} today={data.today} onOpen={(d) => go({ view: 'week', day: d })} />}
+          <div className="grid lg:grid-cols-2 gap-4">
+            <Section title={`Hours per ${{ week: 'day', month: 'week', year: 'month' }[view]}`} hint={view === 'week' ? 'On the day you did it.' : `Select a ${view === 'year' ? 'month' : 'week'} to open it.`}>
+              <ColumnChart label="Planned and done hours" unit=" h" groups={[[PLANNED], [DONE, EXTRA, MOVEMENT]]}
+                onOpen={view === 'week' ? undefined : (d) => go({ view: d.view, day: d.key })}
+                data={p.buckets.map((b) => {
+                  const s = totals(within(entries, b.from, b.to));
+                  return { key: b.from, label: b.label, title: b.title, view: b.view, sessions: s,
+                    values: { planned: hours(s.planned), done: hours(s.done), extra: hours(s.extra), movement: hours(s.movement) } };
+                })}
+                details={(d) => (d.sessions.sessions ? [{ label: 'planned sessions done', value: `${d.sessions.completed} of ${d.sessions.sessions}` }] : [])} />
+            </Section>
+            <TimePerType entries={entries} buckets={p.buckets} />
+          </div>
+          <Sports entries={entries} />
+        </div>
+      )}
+      {open && <RecordsDialog title={open.name ?? 'Activity'} source={open.source} id={open.id} onClose={() => setOpen(null)} />}
+    </section>
+  );
+}
+
+const Mark = ({ status }) => {
+  const [icon, label, tone] = STATUS[status];
+  return <span className={`font-medium ${tone}`}><span aria-hidden="true">{icon}</span> {label}</span>;
+};
+
+function Week({ from, entries, today, onOpen, onChanged }) {
+  return (
+    <div className="grid sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
+      {days(from, addDays(from, 6)).map((d) => {
+        const list = within(entries, d, d);
+        return (
+          <Card key={d} className={`p-3 min-w-0 ${d === today ? 'ring-2 ring-primary' : ''}`}>
+            <div className="flex justify-between text-sm mb-2"><strong>{shortWeekday(d)}</strong><span className="text-text-muted">{dayMonth(d)}</span></div>
+            <div className="space-y-2 text-xs">{list.map((e, i) => <Entry key={i} entry={e} onOpen={onOpen} onChanged={onChanged} />)}</div>
+            {list.length === 0 && <p className="text-xs text-text-muted">{d < today ? 'Nothing recorded' : 'Nothing planned'}</p>}
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
+
+function Entry({ entry: e, onOpen, onChanged }) {
+  return (
+    <div className="rounded border border-border overflow-hidden">
+      {e.status !== 'extra' && e.status !== 'movement' && (
+        <div className="bg-surface-raised p-2">
+          <div className="text-text-muted">Plan · {words(e.sport)}</div>
+          <div className="font-medium break-words">{e.name}</div>
+          <div className="tabular-nums">{duration(e.plannedSeconds)}{e.plannedDay && e.plannedDay !== e.day && ` · planned for ${shortWeekday(e.plannedDay)} ${dayMonth(e.plannedDay)}`}</div>
+        </div>
+      )}
+      {e.activities.map((a) => (
+        <div key={a.id}>
+        <button type="button" onClick={() => onOpen(a)} className="block w-full text-left p-2 hover:bg-surface-raised">
+          <Mark status={e.status} /><span className="text-text-muted"> · {words(a.type)}</span>
+          <span className="block break-words">{a.name}</span>
+          <span className="block tabular-nums">{[a.km > 0 && `${number(a.km, 1)} km`, duration(a.seconds), a.heartRate && `${number(a.heartRate)} bpm`].filter(Boolean).join(' · ')}</span>
+        </button>
+        <div className="px-2 pb-2"><CountsAs activity={a} onChanged={onChanged} /></div>
+        </div>
+      ))}
+      {e.activities.length === 0 && <div className="p-2"><Mark status={e.status} />{e.status === 'done' && <span className="text-text-muted"> · not recorded</span>}</div>}
+      {(e.changed || e.own || e.note) && <Changed entry={e} onChanged={onChanged} />}
+    </div>
+  );
+}
+
+// The athlete's own change to the plan. It is made through an assistant and can be undone here.
+function Changed({ entry: e, onChanged }) {
+  const [error, setError] = useState(null);
+  const action = e.changed ? 'undo' : 'remove';
+  const act = async () => {
+    try { await api(`data/plan/${encodeURIComponent(e.plannedId)}/${action}`, { method: 'POST' }); await onChanged(); } catch (err) { setError(err.message); }
+  };
+  return (
+    <div className="px-2 pb-2 text-text-muted">
+      {e.note && <p className="italic break-words">{e.note}</p>}
+      {e.own ? 'Added by you' : 'Changed by you'} · <button type="button" onClick={act} className="text-primary dark:text-info hover:underline">{words(action)}</button>
+      {error && <p className="text-danger">{error}</p>}
+    </div>
+  );
+}
+
+function Month({ from, to, month, entries, today, onOpen }) {
+  const weeks = days(from, to).filter((_, i) => i % 7 === 0);
+  return (
+    <Card className="overflow-x-auto">
+      <table className="w-full min-w-[56rem] table-fixed text-xs">
+        <thead className="bg-surface-raised"><tr>{days(from, addDays(from, 6)).map((d) => <th key={d} className="p-2 text-left font-medium">{shortWeekday(d)}</th>)}<th className="p-2 text-left font-medium">Whole week</th></tr></thead>
+        <tbody className="divide-y divide-border">
+          {weeks.map((w) => {
+            const t = totals(within(entries, w, addDays(w, 6)));
+            return (
+              <tr key={w} className="align-top">
+                {days(w, addDays(w, 6)).map((d) => (
+                  <td key={d} className={`p-2 ${d.startsWith(month) ? '' : 'opacity-50'}`}>
+                    <div className={d === today ? 'font-bold' : 'text-text-muted'}>{Number(d.slice(8))}{d === today && ' · today'}</div>
+                    {within(entries, d, d).map((e, i) => {
+                      const [icon, label, tone] = STATUS[e.status];
+                      return (
+                        <div key={i} title={`${label}: ${e.name}`} className="flex gap-1 mt-1">
+                          <span className={`font-bold ${tone}`} role="img" aria-label={label}>{icon}</span>
+                          <span className="min-w-0"><span className="block truncate">{e.status === 'extra' || e.status === 'movement' ? words(e.sport) : e.name}</span>
+                            <span className="text-text-muted tabular-nums">{duration(e.activities.length ? doneSeconds(e) : e.plannedSeconds)}</span></span>
+                        </div>
+                      );
+                    })}
+                  </td>
+                ))}
+                <td className="p-2 bg-surface-raised tabular-nums">
+                  <button type="button" className="text-primary dark:text-info hover:underline font-medium" onClick={() => onOpen(w)}>Week {weekNumber(w)}</button>
+                  <div>{t.completed} of {t.sessions} planned</div>
+                  <div>{duration(t.done)} / {duration(t.planned)}</div>
+                  <div className="text-text-muted">+ {duration(t.extra)} extra</div>
+                  <div className="text-text-muted">• {duration(t.movement)} movement</div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="p-2 text-xs text-text-muted flex flex-wrap gap-x-4">{Object.values(STATUS).map(([icon, label]) => <span key={label}>{icon} {label}</span>)}</p>
+    </Card>
+  );
+}
+
+// Kinds of training. What is not listed is "Other".
+const TYPES = [
+  { id: 'cycling', label: 'Cycling', color: 'var(--chart-1)', sports: ['cycling'] },
+  { id: 'running', label: 'Running', color: 'var(--chart-2)', sports: ['running'] },
+  { id: 'core', label: 'Core and yoga', color: 'var(--chart-3)', sports: ['yoga', 'pilates', 'strength', 'mobility', 'stretching', 'barre', 'indoor_cardio'] },
+  { id: 'other', label: 'Other', color: 'var(--chart-neutral)' },
+];
+const typeOf = (sport) => (TYPES.find((t) => t.sports?.includes(sport)) ?? TYPES.at(-1)).id;
+
+function TimePerType({ entries, buckets }) {
+  const perType = (list) => {
+    const activities = list.filter((e) => e.status !== 'movement').flatMap((e) => e.activities);
+    return Object.fromEntries(TYPES.map((t) => [t.id, sum(activities.filter((a) => typeOf(a.sport) === t.id), (a) => a.seconds)]));
+  };
+  const all = perType(entries), total = sum(Object.values(all), (v) => v);
+  return (
+    <Section title="Training time per type" hint={total ? TYPES.filter((t) => all[t.id]).map((t) => `${t.label} ${duration(all[t.id])} (${Math.round(100 * all[t.id] / total)}%)`).join(' · ') : 'No training in this period. Movement is not counted here.'}>
+      <ColumnChart label="Training hours per type" unit=" h" groups={[TYPES]}
+        data={buckets.map((b) => {
+          const list = within(entries, b.from, b.to);
+          return { key: b.from, label: b.label, title: b.title, movement: totals(list).movement, values: Object.fromEntries(Object.entries(perType(list)).map(([k, v]) => [k, hours(v)])) };
+        })}
+        details={(d) => (d.movement ? [{ label: 'movement, not in the chart', value: duration(d.movement) }] : [])} />
+    </Section>
+  );
+}
+
+function Sports({ entries: all }) {
+  const entries = all.filter((e) => e.status !== 'other' && e.status !== 'skipped');
+  const sports = [...new Set(entries.map((e) => e.sport))].map((sport) => ({ sport, ...totals(entries.filter((e) => e.sport === sport)) }))
+    .sort((a, b) => b.done + b.extra + b.movement - a.done - a.extra - a.movement);
+  return (
+    <Section title="By sport">
+      <div className="overflow-x-auto"><table className="w-full text-sm mt-2 tabular-nums">
+        <thead className="text-text-muted"><tr>{['Sport', 'Sessions', 'Planned', 'Done', 'Extra', 'Movement'].map((h, i) => <th key={h} className={`py-1.5 pl-2 font-medium ${i ? 'text-right' : 'text-left'}`}>{h}</th>)}</tr></thead>
+        <tbody className="divide-y divide-border">{sports.map((s) => (
+          <tr key={s.sport}><td className="py-1.5 pl-2">{words(s.sport)}</td><td className="text-right">{s.sessions ? `${s.completed} of ${s.sessions}` : '–'}</td>
+            <td className="text-right">{s.planned ? duration(s.planned) : '–'}</td><td className="text-right">{s.done ? duration(s.done) : '–'}</td><td className="text-right">{s.extra ? duration(s.extra) : '–'}</td><td className="text-right">{s.movement ? duration(s.movement) : '–'}</td></tr>
+        ))}</tbody>
+      </table></div>
+      {sports.length === 0 && <p className="text-sm text-text-muted mt-2">Nothing planned or done.</p>}
+    </Section>
+  );
+}

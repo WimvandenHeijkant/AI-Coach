@@ -62,7 +62,7 @@ and is kept in `"ActivityLabels"`.
 The plan comes from TrainingPeaks through Garmin. If you do something else, tell your assistant: it can move or skip a
 workout, mark one as done without a recording, or add something of your own, such as a sauna, with a short note. These
 changes are laid over the plan (`"PlanChanges"`, `"PlanItems"`) and never sent to Garmin. If Garmin moves the same workout
-later, Garmin wins. You can undo them on the dashboard.
+later, Garmin wins. You can undo them on the dashboard, under Planned and done.
 
 ## Optional tabs
 

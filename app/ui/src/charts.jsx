@@ -176,7 +176,7 @@ export function TrendChart({ points, window: size = 5, color, unit = '', digits 
 
 // data: [{ key, label, title, values: { [line.id]: number | null }, band: [low, high] | null }], one per day, gaps included.
 // A day without a label gets none on the axis. Lines up with a ColumnChart of the same days.
-export function LineChart({ data, lines, band, unit = '', digits = 0, label }) {
+export function LineChart({ data, lines, band, unit = '', digits = 0, label, table = true }) {
   const [ref, width] = useWidth();
   const [active, setActive] = useState(null);
   const values = data.flatMap((d) => [...lines.map((l) => d.values[l.id]), ...(band && d.band ? d.band : [])]).filter((v) => v != null);
@@ -227,14 +227,14 @@ export function LineChart({ data, lines, band, unit = '', digits = 0, label }) {
         {d && <Tip x={x(active)} width={width} title={d.title} rows={[...lines.map((l) => ({ ...l, value: d.values[l.id] == null ? '–' : `${number(d.values[l.id], digits)}${unit}` })),
           ...(band ? [{ label: band.label, value: range(d.band) }] : [])]} />}
       </div>
-      <details className="text-xs mt-2">
+      {table && <details className="text-xs mt-2">
         <summary className="text-text-muted cursor-pointer">Show as table</summary>
         <div className="max-h-60 overflow-auto"><table className="mt-2 w-full tabular-nums">
           <thead><tr><th className="text-left py-1" />{[...lines, ...(band ? [band] : [])].map((l) => <th key={l.label} className="text-right py-1 pl-2 font-medium">{l.label}</th>)}</tr></thead>
           <tbody>{data.map((r) => <tr key={r.key} className="border-t border-border"><td className="py-1">{r.title}</td>
             {lines.map((l) => <td key={l.id} className="text-right py-1">{number(r.values[l.id], digits)}</td>)}{band && <td className="text-right py-1">{range(r.band)}</td>}</tr>).reverse()}</tbody>
         </table></div>
-      </details>
+      </details>}
     </>
   );
 }
