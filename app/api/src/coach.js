@@ -99,7 +99,7 @@ async function write(kind, about) {
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ${COLUMNS}`,
     [today(), kind, about, m.verdict, m.title, m.text, JSON.stringify(m.tips.slice(0, 3)), model, inputTokens, outputTokens]);
   } catch (e) {
-    if (!e.explain) console.error('The coach failed:', e.message);
+    console.error('The coach failed:', e.message);
     failed = { message: e.explain ? e.message : 'Something went wrong while writing the message.', at: Date.now() };
     throw e;
   } finally { working = null; }
@@ -157,13 +157,20 @@ export async function coachState() {
     workouts: plan.entries.filter((e) => e.status === 'planned' && e.plannedId).map((e) => ({ id: e.plannedId, day: e.day, name: e.name })),
     month: { messages: month.messages, tests: tests.n, dollars: dollars(month.input + tests.input, month.output + tests.output) } };
 }
-const place = z.object({ name: z.string().min(1).max(120), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) });
+const place = z.object({ name: z.string().min(1).max(120), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), browser: z.boolean().optional() });
 const settingsShape = z.strictObject({ automatic: z.boolean(), language: z.enum(['nl', 'en']), place: place.nullable() });
 const tenth = (v) => Math.round(v * 10) / 10;
+const rounded = (p) => ({ ...p, latitude: tenth(p.latitude), longitude: tenth(p.longitude) });
+// Where the browser is now. Never over a place that was typed.
+export async function savePlace(body) {
+  const { data, error } = place.safeParse(body);
+  if (error) throw refuse('Not a place');
+  await db.query(`UPDATE "CoachSettings" SET place = $1 WHERE place IS NULL OR place->>'browser' = 'true'`, [JSON.stringify({ ...rounded(data), browser: true })]);
+}
 export async function saveSettings(body) {
   const { data, error } = settingsShape.safeParse(body);
   if (error) throw refuse(`${error.issues[0].path.join('.')}: ${error.issues[0].message}`);
-  const p = data.place && { name: data.place.name, latitude: tenth(data.place.latitude), longitude: tenth(data.place.longitude) };
+  const p = data.place && rounded(data.place);
   await db.query('UPDATE "CoachSettings" SET automatic = $1, language = $2, place = $3', [data.automatic, data.language, p && JSON.stringify(p)]);
 }
 export async function connect(body) {

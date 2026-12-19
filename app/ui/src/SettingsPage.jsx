@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { number } from './format.js';
+import { browserPlace } from './location.js';
 import { Section } from './tiles.jsx';
 import { Badge, Button, Field, inputStyle, Notice } from './ui.jsx';
 
@@ -65,10 +66,22 @@ function Place({ place, disabled, onChange }) {
     setError(null);
     try { setFound(await api(`coach/places?${new URLSearchParams({ name })}`)); } catch (err) { setError(err.message); }
   };
-  if (place) return <div className="text-sm"><p className="font-medium mb-1">Weather for</p><p>{place.name} · <button type="button" disabled={disabled} className={link} onClick={() => onChange(null)}>Remove</button></p></div>;
+  const here = async () => {
+    setError(null);
+    try { onChange(await browserPlace()); } catch (e) { setError(e.message); }
+  };
+  if (place) {
+    return (
+      <div className="text-sm"><p className="font-medium mb-1">Weather for</p>
+        <p>{place.name}{place.browser && ` (about ${number(place.latitude, 1)}, ${number(place.longitude, 1)})`} · <button type="button" disabled={disabled} className={link} onClick={() => onChange(null)}>{place.browser ? 'Type a place instead' : 'Change'}</button></p>
+        {place.browser && <p className="text-xs text-text-muted mt-1">Follows your browser each time you open the dashboard, rounded to about 10 km.</p>}</div>
+    );
+  }
   return (
     <form onSubmit={search} className="space-y-2">
-      <Field label="Place for the weather" hint="Optional. Open-Meteo gets this place, rounded to about 10 km, and nothing else.">
+      <p className="text-sm font-medium">Weather</p>
+      <Button variant="primary" disabled={disabled} onClick={here}>Use the location of this browser</Button>
+      <Field label="Or type a place" hint=" Open-Meteo gets this place, rounded to about 10 km, and nothing else.">
         <span className="flex gap-2"><input className={inputStyle} value={name} onChange={(e) => setName(e.target.value)} minLength={2} maxLength={80} required /><Button type="submit">Search</Button></span>
       </Field>
       {error && <Notice tone="danger">{error}</Notice>}

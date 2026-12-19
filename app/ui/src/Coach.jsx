@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { Icon } from './icons.jsx';
 import { moment, weekday } from './format.js';
+import { followBrowser } from './location.js';
 import { Badge, Button, Card, Notice } from './ui.jsx';
 
 const VERDICTS = { go: ['As planned', 'success'], easier: ['Take it easier', 'warning'], rest: ['Rest', 'danger'], well_done: ['Well done', 'success'], mixed: ['Partly as planned', 'warning'], off_plan: ['Not as planned', 'danger'] };
@@ -14,7 +15,8 @@ function useCoach() {
   const load = (path = 'coach', options) => api(path, options).then((data) => setState({ data, error: null }), (e) => setState((old) => ({ ...old, error: e.message })));
   useEffect(() => {
     const check = () => load('coach/check', { method: 'POST' });
-    check();
+    // first the location, so the first message has the right weather
+    api('coach').then((data) => { setState({ data, error: null }); return data.connected && followBrowser(data.settings); }).catch(() => {}).then(check);
     const timer = setInterval(() => { if (!document.hidden) check(); }, 5 * 60_000);
     return () => clearInterval(timer);
   }, []);
