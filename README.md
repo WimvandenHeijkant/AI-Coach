@@ -60,4 +60,4 @@ Open <http://localhost:3001> and go to **Crawlers → Garmin Connect → Connect
 - The coach needs a Claude API key, which costs money per message. Everything else works without it.
 - This is no medical device, and its advice is no diagnosis.
 
-The set-up follows [Identity Atlas](https://github.com/Fortigi/IdentityAtlas). Not connected to or endorsed by Garmin, Withings, TrainingPeaks, Anthropic or OpenAI.
+MIT licence. The set-up follows [Identity Atlas](https://github.com/Fortigi/IdentityAtlas). Not connected to or endorsed by Garmin, Withings, TrainingPeaks, Anthropic or OpenAI.

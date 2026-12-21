@@ -33,9 +33,8 @@ __pycache__/
 *.log
 .DS_Store
 
-# Notes of the owner. This repository is mirrored in public.
-/private/
-/memory/*
-!/memory/.gitkeep
+# private/ and memory/ are in git, but tools leave them out of the public copy: see private/publish/
+*.dump
 /shots/
 /site/
+/dist/
