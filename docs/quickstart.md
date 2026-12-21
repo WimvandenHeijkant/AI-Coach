@@ -1,6 +1,7 @@
 # Quick start
 
-You need a machine that is always on, with Docker and Compose. It is built and used on Linux.
+This is for a machine that is always on, with Docker and Compose. It is built and used on Linux.
+No such machine? Use the [portable version](portable.md) on your own computer.
 
 ## First a look, with a made-up athlete
 

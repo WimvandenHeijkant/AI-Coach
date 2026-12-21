@@ -20,7 +20,9 @@ plugins: [search]
 exclude_docs: requirements.txt
 nav:
   - Home: index.md
-  - Start: quickstart.md
+  - Start:
+      - Quick start: quickstart.md
+      - Portable version: portable.md
   - Use:
       - Dashboard: use/dashboard.md
       - Planned and done: use/planning.md

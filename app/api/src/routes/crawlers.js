@@ -36,7 +36,7 @@ export function crawlersRouter(baseUrl) {
                   min(day) FILTER (WHERE status = 'ok')::text AS "firstDay",
                   max(day) FILTER (WHERE status = 'ok')::text AS "lastDay",
                   max("lastError") AS "exampleError"
-                FROM "RawRecords" WHERE source = $1 GROUP BY kind`, [source]),
+                FROM "RawRecords" WHERE source = $1 GROUP BY kind ORDER BY kind`, [source]),
       db.query('SELECT * FROM "SyncRuns" WHERE source = $1 ORDER BY id DESC LIMIT 10', [source]),
       db.queryOne('SELECT pg_size_pretty(pg_database_size(current_database())) AS size'),
     ]);

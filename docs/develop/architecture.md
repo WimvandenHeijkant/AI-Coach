@@ -22,6 +22,9 @@ flowchart LR
 | `garmin-worker` | Python. Reads Garmin Connect |
 | `withings-worker` | Python. Reads the Withings API |
 
+The [portable version](../portable.md) is the same code without containers. `app/portable/main.js` starts `web` and both crawlers from one
+folder, with [PGlite](https://pglite.dev) (PostgreSQL inside the Node.js process) as the database.
+
 ## Choices behind it
 
 - **Raw first.** Every answer of a source is stored unchanged. Tables and views for reading are derived from it, so a new idea never needs a new download.
@@ -46,6 +49,8 @@ app/api/src/
   classify.js    training or movement
   power.js       power meters and their correction
 app/ui/src/      the GUI
+app/portable/    starts it all without Docker
+tools/portable/  builds and tests the portable version
 tools/crawlers/  garmin and withings
 tools/demo/      the made-up athlete
 ```

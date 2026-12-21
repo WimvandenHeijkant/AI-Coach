@@ -12,7 +12,12 @@ It is made for one person: you run it yourself, for yourself.
 
 *All screenshots show a made-up athlete. The texts of the coach in them are examples.*
 
-## Try it
+## The easy way: portable
+
+No server and no Docker: download one file for Windows, Mac or Linux from the [releases](../../releases), unpack it and start it.
+It runs only on that computer, and only while it is open. See [Portable version](docs/portable.md).
+
+## Try it with Docker
 
 You need Docker with Compose, and Python 3 for the demo data. This starts a separate copy with a made-up athlete; no Garmin account needed:
 
@@ -21,7 +26,7 @@ tools/demo/start.sh          # then open http://localhost:3010
 tools/demo/start.sh down     # stop it and remove the demo data
 ```
 
-## Use it with your own data
+## Use it with your own data, on a server
 
 ```bash
 ./setup.sh                   # once: creates .env with passwords, and the data folder
@@ -48,7 +53,7 @@ Open <http://localhost:3001> and go to **Crawlers → Garmin Connect → Connect
 
 ## Documentation
 
-- **Start**: [Quick start](docs/quickstart.md)
+- **Start**: [Quick start](docs/quickstart.md) · [Portable version](docs/portable.md)
 - **Use**: [Dashboard](docs/use/dashboard.md) · [Planned and done](docs/use/planning.md) · [The coach](docs/use/coach.md) · [Notes, goal and philosophy](docs/use/notes.md) · [Measurements](docs/use/measurements.md) · [AI assistants](docs/use/assistants.md)
 - **Run**: [Garmin and Withings](docs/admin/sources.md) · [Sign-in](docs/admin/authentication.md) · [Settings](docs/admin/settings.md) · [Security and privacy](docs/admin/security.md) · [Backup and updates](docs/admin/backup.md)
 - **Develop**: [How it works](docs/develop/architecture.md) · [Data model](docs/develop/data-model.md) · [Working on the code](docs/develop/contributing.md)

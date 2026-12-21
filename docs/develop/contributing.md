@@ -30,6 +30,16 @@ Add a file with the next number in `app/api/src/db/migrations/`. It runs once, w
 
 Copy the shape of `tools/crawlers/withings`: a manifest (`crawler.json`), and a worker that registers, asks for work and sends records to the API. The GUI builds its settings page from the manifest.
 
+## The portable version
+
+```bash
+tools/portable/build.sh linux                # or windows, or mac; the result is in dist/
+dist/ai-coach-linux/runtime/node/node tools/portable/test.mjs dist/ai-coach-linux
+```
+
+On GitHub, a tag such as `v1.0.0` builds all three, tests each on its own system and puts them in a release. The versions of Node.js and
+Python are at the top of `build.sh`, with their checksums. PGlite stays at one exact version: a newer PostgreSQL in it cannot read existing data.
+
 ## This documentation
 
 The pages are in `docs/`. To see them as a website: `pip install -r docs/requirements.txt && mkdocs serve`. Take screenshots from the demo.
