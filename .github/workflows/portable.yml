@@ -33,7 +33,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: '${{ matrix.system }}' }
-      - run: if [ -f ai-coach-windows.zip ]; then unzip -q ai-coach-windows.zip; else tar xzf ai-coach-*.tar.gz; fi
+      - run: if [ -f ai-coach-windows.zip ]; then 7z x -bso0 -bsp0 ai-coach-windows.zip; else tar xzf ai-coach-*.tar.gz; fi
       - run: ai-coach-${{ matrix.system }}/runtime/node/node tools/portable/test.mjs ai-coach-${{ matrix.system }}
   release:
     needs: test
