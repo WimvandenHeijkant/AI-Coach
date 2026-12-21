@@ -1,6 +1,6 @@
 // Sign-in with any OpenID Connect provider, such as Authentik: authorization
 // code flow with PKCE, handled on the server. The browser only gets a session cookie.
-import { randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import * as oidc from 'openid-client';
 import { createSession, deleteSession, findSession, SESSION_HOURS } from './sessions.js';
@@ -8,7 +8,24 @@ import { createSession, deleteSession, findSession, SESSION_HOURS } from './sess
 const SESSION = 'ai_coach_session';
 const LOGIN = 'ai_coach_login';
 const LOGIN_MINUTES = 10;
-const MAX_PENDING = 1000;
+
+// A sign-in under way is kept in the browser, encrypted: kept here, strangers could fill the list and push yours out.
+export function sealer(key = randomBytes(32)) {
+  return {
+    seal(value) {
+      const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, iv);
+      const text = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final()]);
+      return Buffer.concat([iv, cipher.getAuthTag(), text]).toString('base64url');
+    },
+    open(sealed) {   // null for anything we did not seal
+      try {
+        const bytes = Buffer.from(sealed ?? '', 'base64url'), cipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12), { authTagLength: 16 });
+        cipher.setAuthTag(bytes.subarray(12, 28));
+        return JSON.parse(Buffer.concat([cipher.update(bytes.subarray(28)), cipher.final()]).toString('utf8'));
+      } catch { return null; }
+    },
+  };
+}
 
 function cookie(req, name) {
   for (const part of (req.get('cookie') || '').split(';')) {
@@ -20,7 +37,7 @@ function cookie(req, name) {
 
 export function createAuth(config) {
   const router = Router();
-  const pending = new Map();   // login cookie -> state, nonce and verifier of a sign-in under way
+  const { seal, open } = sealer();
   const base = config.baseUrl && new URL(config.baseUrl);
   const cookieOptions = { httpOnly: true, sameSite: 'lax', secure: base?.protocol === 'https:', path: base?.pathname ?? '/' };
   const redirectUri = `${config.baseUrl}api/auth/callback`;
@@ -57,14 +74,8 @@ export function createAuth(config) {
       console.error('Sign-in provider cannot be reached:', err.code || err.message);
       return backWithError(res, 'unavailable');
     }
-    const now = Date.now();
-    for (const [id, p] of pending) if (p.expires < now) pending.delete(id);
-    if (pending.size >= MAX_PENDING) pending.delete(pending.keys().next().value);
-
-    const id = randomBytes(32).toString('base64url');
     const login = { state: oidc.randomState(), nonce: oidc.randomNonce(), verifier: oidc.randomPKCECodeVerifier() };
-    pending.set(id, { ...login, expires: now + LOGIN_MINUTES * 60_000 });
-    res.cookie(LOGIN, id, { ...cookieOptions, maxAge: LOGIN_MINUTES * 60_000 });
+    res.cookie(LOGIN, seal({ ...login, expires: Date.now() + LOGIN_MINUTES * 60_000 }), { ...cookieOptions, maxAge: LOGIN_MINUTES * 60_000 });
     res.redirect(oidc.buildAuthorizationUrl(client, {
       redirect_uri: redirectUri, scope: 'openid profile email', state: login.state, nonce: login.nonce,
       code_challenge: await oidc.calculatePKCECodeChallenge(login.verifier), code_challenge_method: 'S256',
@@ -73,9 +84,7 @@ export function createAuth(config) {
 
   router.get('/callback', async (req, res) => {
     if (!config.enabled) return res.redirect('../../');
-    const id = cookie(req, LOGIN);
-    const login = pending.get(id);
-    pending.delete(id);
+    const login = open(cookie(req, LOGIN));
     res.clearCookie(LOGIN, cookieOptions);
     if (!login || login.expires < Date.now()) return backWithError(res, 'expired');
     try {

@@ -4,6 +4,7 @@ import { readAuthConfig } from './auth/config.js';
 import { createAuth } from './auth/router.js';
 import * as db from './db/connection.js';
 import { crawlerAuth } from './middleware/crawlerAuth.js';
+import { insideOnly, securityHeaders } from './middleware/headers.js';
 import { sameOrigin } from './middleware/sameOrigin.js';
 import { oauthCallback } from './crawlers/oauth.js';
 import { coachRouter } from './routes/coach.js';
@@ -27,14 +28,15 @@ export function createApp() {
   const auth = createAuth(authConfig);
   const mcp = readMcpConfig(authConfig);
   app.disable('x-powered-by');
+  app.use(securityHeaders);
   app.get('/api/health', async (_req, res) => {
     await db.query('SELECT 1');
     res.json({ ok: true });
   });
   // For the workers: needs the API key.
-  app.use('/api/ingest', crawlerAuth(), ingestRouter());
-  app.use('/api/worker', crawlerAuth(), workerRouter());
-  app.use('/api/status', crawlerAuth(), statusRouter());
+  app.use('/api/ingest', insideOnly, crawlerAuth(), ingestRouter());
+  app.use('/api/worker', insideOnly, crawlerAuth(), workerRouter());
+  app.use('/api/status', insideOnly, crawlerAuth(), statusRouter());
   // For the GUI. Open to everyone who can reach this port unless AUTH_ENABLED is true.
   app.use('/api/auth', sameOrigin, auth.router);
   app.use('/api/crawlers', oauthCallback(authConfig.baseUrl, auth.requireUser));

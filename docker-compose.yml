@@ -11,6 +11,7 @@ services:
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?run ./setup.sh first}"
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    networks: [db]   # only the web container needs it
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -35,7 +36,7 @@ services:
       SECRETS_DIR: /data/secrets
       TZ: "${TZ:-Europe/Amsterdam}"
       # Sign-in with OpenID Connect; see the Authentication page for the steps.
-      AUTH_ENABLED: "${AUTH_ENABLED:-false}"
+      AUTH_ENABLED: "${AUTH_ENABLED:-}"   # true or false
       OIDC_ISSUER: "${OIDC_ISSUER:-}"
       OIDC_CLIENT_ID: "${OIDC_CLIENT_ID:-}"
       OIDC_CLIENT_SECRET: "${OIDC_CLIENT_SECRET:-}"
@@ -46,6 +47,7 @@ services:
       MCP_OIDC_CLIENT_ID: "${MCP_OIDC_CLIENT_ID:-}"
     ports:
       - "127.0.0.1:${WEB_PORT:-3001}:3001"
+    networks: [default, db]
     volumes:
       - "${FILES_PATH:-./data/files}:/data/files"
       - web_secrets:/data/secrets   # the Claude API key, entered in the GUI
@@ -88,6 +90,9 @@ services:
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     pids_limit: 128
+
+networks:
+  db:
 
 volumes:
   postgres_data:

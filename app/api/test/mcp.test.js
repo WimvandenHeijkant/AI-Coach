@@ -48,7 +48,7 @@ test('a good token works; only five tools write', async () => {
   assert.match((await init.json()).result.instructions, /followUpsDue/);
   const { result } = await (await call('tools/list', {}, t)).json();
   assert.ok(result.tools.length >= 8);
-  assert.ok(result.tools.every((x) => !x.annotations.destructiveHint && x.inputSchema.type === 'object'));
+  assert.ok(result.tools.every((x) => x.annotations.destructiveHint === ['change_plan', 'save_training_guide'].includes(x.name) && x.inputSchema.type === 'object'));
   assert.deepEqual(result.tools.filter((x) => !x.annotations.readOnlyHint).map((x) => x.name), ['set_training_or_movement', 'change_plan', 'save_training_guide', 'add_note', 'update_note']);
 });
 
@@ -89,8 +89,8 @@ test('settings', () => {
 });
 
 test('locations and personal details are left out', () => {
-  assert.deepEqual(withoutPrivate({ startLatitude: 52.1, ownerFullName: 'x', a: [{ endLongitude: 4, averageHR: 140 }], elevationGain: 12, splitSummaries: 3 }),
-    { a: [{ averageHR: 140 }], elevationGain: 12, splitSummaries: 3 });
+  assert.deepEqual(withoutPrivate({ startLatitude: 52.1, ownerFullName: 'x', locationName: 'x', weatherStationDTO: { name: 'x' }, location: 'x', city: 'x', a: [{ endLongitude: 4, averageHR: 140, velocity: 3 }], elevationGain: 12, splitSummaries: 3 }),
+    { a: [{ averageHR: 140, velocity: 3 }], elevationGain: 12, splitSummaries: 3 });
   assert.deepEqual(withoutPrivate({ metricDescriptors: [{ key: 'directLatitude', metricsIndex: 0 }, { key: 'directHeartRate', metricsIndex: 1, unit: { key: 'bpm' } }],
     activityDetailMetrics: [{ metrics: [52, 140] }], geoPolylineDTO: {} }), { columns: [{ name: 'directHeartRate', unit: 'bpm' }], rows: [[140]] });
 });

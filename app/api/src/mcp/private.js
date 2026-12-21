@@ -1,6 +1,6 @@
 // What an assistant reads goes to its supplier. Where someone lives and who they
 // are is not needed for coaching, so it never leaves through the MCP server.
-const HIDDEN_FIELD = /lat(itude)?$|lon(gitude)?$|latitude|longitude|polyline|geopoint|email|birth|owner|displayname|fullname|profileimage|userprofile|profileid|userid|userroles|serial|unitid|deviceid|uuid|macaddress|phone|address|^author$|consumer/i;
+const HIDDEN_FIELD = /lat(itude)?$|lon(gitude)?$|latitude|longitude|polyline|geopoint|email|birth|owner|displayname|fullname|profileimage|userprofile|profileid|userid|userroles|serial|unitid|deviceid|uuid|macaddress|phone|address|^author$|consumer|location|firstname|lastname|weatherstation|^(city|country|state|region|postalcode)$/i;
 export const HIDDEN_KINDS = new Set(['user_profile', 'user_settings', 'personal_information', 'profile_base', 'devices',
   'historical_devices', 'withings_devices', 'sensors', 'primary_training_device', 'courses', 'activity_file']);
 

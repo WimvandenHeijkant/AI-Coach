@@ -32,3 +32,10 @@ __pycache__/
 .venv/
 *.log
 .DS_Store
+
+# Notes of the owner. This repository is mirrored in public.
+/private/
+/memory/*
+!/memory/.gitkeep
+/shots/
+/site/

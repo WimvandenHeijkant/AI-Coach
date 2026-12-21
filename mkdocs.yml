@@ -1,0 +1,40 @@
+site_name: AI Coach
+site_description: Your own copy of your training and health data, with a coach that reads it
+theme:
+  name: material
+  font: false   # no fonts from Google
+  icon: { logo: material/heart-pulse }
+  palette:
+    - { scheme: default, primary: black, accent: light green, toggle: { icon: material/brightness-7, name: Dark mode } }
+    - { scheme: slate, primary: black, accent: light green, toggle: { icon: material/brightness-4, name: Light mode } }
+  features: [navigation.tabs, navigation.sections, navigation.top, content.code.copy, search.highlight]
+markdown_extensions:
+  - tables
+  - admonition
+  - pymdownx.highlight
+  - pymdownx.superfences:
+      custom_fences:
+        - { name: mermaid, class: mermaid, format: !!python/name:pymdownx.superfences.fence_code_format }
+  - toc: { permalink: true }
+plugins: [search]
+exclude_docs: requirements.txt
+nav:
+  - Home: index.md
+  - Start: quickstart.md
+  - Use:
+      - Dashboard: use/dashboard.md
+      - Planned and done: use/planning.md
+      - The coach: use/coach.md
+      - Notes, goal and philosophy: use/notes.md
+      - Measurements: use/measurements.md
+      - AI assistants: use/assistants.md
+  - Run:
+      - Garmin and Withings: admin/sources.md
+      - Sign-in: admin/authentication.md
+      - Settings: admin/settings.md
+      - Security and privacy: admin/security.md
+      - Backup and updates: admin/backup.md
+  - Develop:
+      - How it works: develop/architecture.md
+      - Data model: develop/data-model.md
+      - Working on the code: develop/contributing.md

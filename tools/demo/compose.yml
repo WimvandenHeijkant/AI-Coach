@@ -1,0 +1,3 @@
+# Only for tools/demo/start.sh: the files of the demo go in a volume of its own.
+volumes:
+  demo_files:

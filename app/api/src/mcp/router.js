@@ -24,7 +24,7 @@ export function createServer({ user, client, log = record }) {
   for (const tool of TOOLS) {
     server.registerTool(tool.name, {
       title: tool.title, description: tool.description, inputSchema: tool.input,
-      annotations: { readOnlyHint: !tool.writes, destructiveHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: !tool.writes, destructiveHint: Boolean(tool.replaces), openWorldHint: false },
     }, async (args) => {
       const started = Date.now();
       const done = (ok) => log({ user: user?.name, client, tool: tool.name, args: tool.logged?.(args) ?? args, ok, ms: Date.now() - started });
