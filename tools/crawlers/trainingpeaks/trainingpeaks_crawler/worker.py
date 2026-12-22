@@ -3,7 +3,9 @@
 import json
 import os
 import time
+import traceback
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from .feed import Feed, check
 from .ical import events
@@ -17,7 +19,7 @@ class Worker:
     def __init__(self, api, tokens: Path, log=print, feed=None, zone=None):
         self.api, self.log = api, log
         self.feed = feed or Feed(tokens / "calendar.json")
-        self.zone = zone or os.environ.get("TZ") or "Europe/Amsterdam"
+        self.zone = zone if zone is not None and not isinstance(zone, str) else ZoneInfo(zone or os.environ.get("TZ") or "Europe/Amsterdam")
 
     def forever(self):
         self.api.register(MANIFEST)
@@ -26,7 +28,7 @@ class Worker:
             try:
                 self.step()
             except Exception as e:
-                self.log(f"{type(e).__name__}")   # never the text: it could hold the address
+                self.log(f"{type(e).__name__} {where(e)}")   # never the text: it could hold the address
             time.sleep(POLL_SECONDS)
 
     def step(self):
@@ -49,6 +51,16 @@ class Worker:
             self.log("The calendar address was not accepted")
             self.api.login_state("failed", str(e))
             return
+        except Exception as e:
+            self.log(f"Reading the calendar went wrong: {type(e).__name__} {where(e)}")
+            self.api.login_state("failed", "The calendar could not be read. Try again later.")
+            return
         self.feed.save(url)
         self.log(f"Calendar address saved; it has {len(found)} events now")
         self.api.login_state("connected", account_name=f"Calendar feed, {len(found)} events")
+
+
+def where(error):
+    """File, line and function of a fault, without any values: those could hold the address."""
+    frames = traceback.extract_tb(error.__traceback__)
+    return " < ".join(f"{Path(f.filename).name}:{f.lineno} {f.name}" for f in reversed(frames[-3:]))

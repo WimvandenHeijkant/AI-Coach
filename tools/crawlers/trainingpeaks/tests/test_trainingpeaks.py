@@ -142,3 +142,18 @@ def test_a_wrong_address_is_refused_and_not_kept(tmp_path):
     Worker(api, tmp_path, log=lambda _: None, feed=Feed(tmp_path / "calendar.json", Http(text="<html>no</html>")), zone=AMS).step()
     assert api.logins[0][0] == "failed" and "OLD" not in api.logins[0][1]
     assert not (tmp_path / "calendar.json").exists()
+
+
+def test_the_zone_may_be_a_name(tmp_path):
+    api = Orders({"command": "login", "url": "webcal://www.trainingpeaks.com/ical/ABC.ics"})
+    Worker(api, tmp_path, log=lambda _: None, feed=Feed(tmp_path / "calendar.json", Http()), zone="Europe/Amsterdam").step()
+    assert api.logins[0][0] == "connected"
+
+
+def test_an_unexpected_fault_fails_the_sign_in_without_the_address(tmp_path):
+    class Broken(Http):
+        def get(self, url, **kw):
+            raise TypeError(url)
+    api, said = Orders({"command": "login", "url": "webcal://www.trainingpeaks.com/ical/SECRET.ics"}), []
+    Worker(api, tmp_path, log=said.append, feed=Feed(tmp_path / "calendar.json", Broken()), zone=AMS).step()
+    assert api.logins[0][0] == "failed" and not any("SECRET" in x for x in said + [api.logins[0][1]])
