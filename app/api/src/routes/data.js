@@ -7,6 +7,7 @@ import { classify, setLabel } from '../classify.js';
 import { loadHome, loadNight } from '../home.js';
 import { loadPeriod, recoveryPeriod, runningPeriod } from '../load.js';
 import { changePlan } from '../planChanges.js';
+import { moveBack } from '../garminMoves.js';
 import { loadPlan, today } from '../training.js';
 
 const FILES_DIR = process.env.FILES_DIR || '/data/files';
@@ -74,6 +75,7 @@ export function dataRouter() {
   // Back to the plan as it was, or away with something that was added here.
   router.post('/plan/:id/:action', async (req, res) => {
     const { id, action } = req.params;
+    if (action === 'move-back') return res.json(await moveBack(id, 'You', today()));
     if (!['undo', 'remove'].includes(action)) return res.status(404).json({ error: 'Not found' });
     res.json(await changePlan({ action, plannedId: id }, 'You', today()));
   });

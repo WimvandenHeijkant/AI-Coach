@@ -14,6 +14,7 @@ import { exerciseLoad, loadBalance, loadFocus, loadNights } from '../load.js';
 import { correctPower, meterOf } from '../power.js';
 import { changePlan, planChange, plannedDay } from '../planChanges.js';
 import { createWorkout, MOST_PER_DAY, newWorkout, removeWorkout } from '../coachWorkouts.js';
+import { garminMove, moveInGarmin, MOST_PER_DAY as MOST_MOVES } from '../garminMoves.js';
 import { sportGroup } from '../sports.js';
 import { HIDDEN_KINDS, shorten, withoutPrivate } from './private.js';
 
@@ -26,9 +27,10 @@ export const INSTRUCTIONS = `AI Coach holds the training and health data of one 
 - Take notes into account when you judge training: missed sessions during illness are not a lack of discipline, and after illness building up gently comes before catching up.
 - The history is still being copied, newest first. Before "activitiesFrom" data is missing, which is not the same as no training. Say so when it matters.
 - Planned versus done: "missed" means no activity was found for it. The user may have done it on another day without starting the workout on the watch, so look at the notes and ask before drawing conclusions. "done" only means that it was done: donePercentOfPlannedTime says how much of the planned time, and may be far under or over 100; workBlocks says how many of the work blocks or intervals were good, too easy, too hard, short or missing, for workouts started on the watch. "extra" means training without a plan, "unknown" means not copied yet, "skipped" means the user chose not to do it, and "other" is something planned that is not training, such as a sauna.
-- When the user changes the plan (another day, skipping, something else instead, or done without the watch), record it with change_plan and a short note. It is kept only here: say that Garmin and TrainingPeaks still show the old plan. Replacing one thing by another is skip plus add, or create_garmin_workout with replaces when the new one should be on the watch. If the change is clear, do it and confirm in one line; if you cannot tell which entry is meant, ask.
+- When the user changes the plan (another day, skipping, something else instead, or done without the watch), record it with change_plan and a short note. It is kept only here: say that Garmin and TrainingPeaks still show the old plan. When the user wants it moved on the watch too, use move_garmin_workout instead. Replacing one thing by another is skip plus add, or create_garmin_workout with replaces when the new one should be on the watch. If the change is clear, do it and confirm in one line; if you cannot tell which entry is meant, ask.
 - Not everything recorded is training. "movement" is everyday activity, such as cycling with the children: it is good and it counts, but report it apart and never judge it as a training session. Each activity says whether it counts as training or movement and why. That is a proposal from heart rate, duration and load, unless the user decided. When the user says otherwise, use set_training_or_movement. When a recent one has "sure": false, you may ask.
-- You can make a workout with steps (warm-up, intervals, cool-down, with heart rate, pace or power targets) and put it in the Garmin calendar with create_garmin_workout, for example when the user wants to run instead of ride, or has no coach. Always show the workout first: day, steps, targets and why, and call the tool only after the user agreed to that version. Base targets on get_lab_tests first, then Garmin's zones, and on the training guide, recent load and how the user feels. When it takes the place of a planned workout, pass its plannedId as replaces: that one stays in Garmin and TrainingPeaks and counts here as replaced. Only workouts made this way can be removed again (remove_garmin_workout); never promise to change other things in Garmin or TrainingPeaks.
+- You can make a workout with steps (warm-up, intervals, cool-down, with heart rate, pace or power targets) and put it in the Garmin calendar with create_garmin_workout, for example when the user wants to run instead of ride, or has no coach. Always show the workout first: day, steps, targets and why, and call the tool only after the user agreed to that version. Base targets on get_lab_tests first, then Garmin's zones, and on the training guide, recent load and how the user feels. When it takes the place of a planned workout, pass its plannedId as replaces: that one stays in Garmin and TrainingPeaks and counts here as replaced. Only workouts made this way can be removed again (remove_garmin_workout).
+- A planned workout in the Garmin calendar, also one from TrainingPeaks, can be moved to another day there with move_garmin_workout, so the watch has it on that day. First say which workout, from which day to which, and that TrainingPeaks keeps it on its old day (the user or the coach moves it there), and call the tool only after the user agreed. Never promise other changes in Garmin or TrainingPeaks.
 - For how hard to train, look at get_training_load (acute against chronic load, load focus) together with sleep score and heart rate variability against its normal range.
 - get_lab_tests has professional tests, such as a lactate test. Where they differ from Garmin's zones, they go first.
 - The training guide is the user's own goal and training philosophy. If get_overview says there is one, read it with get_training_guide before you judge training or give advice, and advise in its spirit.
@@ -78,6 +80,7 @@ const planEntry = (e) => tidy({
   day: e.day, status: e.status, sport: e.sport, name: e.name, plannedDay: e.plannedDay === e.day ? null : e.plannedDay,
   plannedMinutes: minutes(e.plannedSeconds), donePercentOfPlannedTime: e.share == null ? null : Math.round(e.share * 100), plannedId: e.plannedId, workBlocks: e.work?.planned ? e.work : null, note: e.note, changedByUser: e.changed || null, addedByUser: (e.own && !e.coachWorkout) || null,
   replacedBy: e.replacedBy ?? null, madeByAiCoach: e.coachWorkout ?? (e.name?.startsWith('AI Coach: ') || null),
+  movedInGarmin: e.garminMove ? tidy({ from: e.garminMove.fromDay, to: e.garminMove.toDay, status: e.garminMove.status, problem: e.garminMove.problem }) : null,
   activities: e.activities.length ? e.activities.map((a) => tidy({ id: a.id, name: a.name, type: a.type, minutes: minutes(a.seconds),
     distanceKm: a.km ? round(a.km, 2) : null, averageHeartRateBpm: a.heartRate, trainingLoad: round(a.load, 0), countsAs: a.countsAs })) : null,
 });
@@ -305,6 +308,15 @@ export const TOOLS = [
     input: { id: z.string().max(40).describe('The id or plannedId of a workout made by AI Coach') },
     async run({ id }) {
       return { ...await removeWorkout(id), note: 'Garmin is changed within a few minutes, while the Garmin crawler runs.' };
+    },
+  },
+  {
+    name: 'move_garmin_workout', title: 'Move a workout in Garmin', writes: true, replaces: true, outside: true,
+    description: `Moves a planned workout to another day in the user's Garmin calendar itself, also one that TrainingPeaks put there, so the watch has it on that day. Only after the user agreed to exactly this move. TrainingPeaks is not changed: there it stays on its old day. Here the plan shows the new day at once. To go back, move it again. At most ${MOST_MOVES} moves a day.`,
+    input: garminMove, logged: ({ plannedId, toDay }) => ({ plannedId, toDay }),
+    async run(args, { by }) {
+      return { ...await moveInGarmin(args, by, today()),
+        note: 'Garmin is changed within a few minutes, while the Garmin crawler runs; the watch follows at its next sync. TrainingPeaks still has it on the old day.' };
     },
   },
   {

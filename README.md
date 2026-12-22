@@ -61,8 +61,8 @@ Open <http://localhost:3001> and go to **Crawlers → Garmin Connect → Connect
 ## Good to know
 
 - Garmin has no official API for personal use. This uses the unofficial [python-garminconnect](https://github.com/cyberjunky/python-garminconnect),
-  which can break when Garmin changes something. AI Coach writes to Garmin only one thing: a workout that your AI assistant made
-  at your request, which it can also take away again.
+  which can break when Garmin changes something. AI Coach writes to Garmin only two things, each after you agreed: a workout that
+  your AI assistant made, which it can also take away again, and a planned workout moved to another day.
 - The coach needs a Claude API key, which costs money per message. Everything else works without it.
 - This is no medical device, and its advice is no diagnosis.
 

@@ -31,7 +31,7 @@ folder, with [PGlite](https://pglite.dev) (PostgreSQL inside the Node.js process
 - **Crawlers have no access to the database.** They only know the API, which makes it easy to add one.
 - **An empty or failed answer never replaces data** that is already there.
 - **Measured data is never changed.** Your label, a plan change or a power correction is laid over it, and can be undone.
-- **Garmin is read, with one exception.** A workout that an assistant made on request goes to the Garmin calendar through the crawler. Only those can be changed or removed again (`coachWorkouts.js`).
+- **Garmin is read, with two exceptions, both after the user agreed.** A workout that an assistant made goes to the Garmin calendar through the crawler; only those can be removed again (`coachWorkouts.js`). And a planned workout can be moved to another day there (`garminMoves.js`). The crawler picks both up as chores.
 - **Proposals, not decisions.** Training or movement, values from a PDF, a correction: the app proposes, you decide.
 - **One filter for every AI.** The coach reads through the same tools as an outside assistant, so what is private is left out in one place.
 

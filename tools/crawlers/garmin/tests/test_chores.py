@@ -71,3 +71,15 @@ def test_the_problem_never_holds_garmin_text():
     garmin, api = Calendar(fail={"upload"}), Api()
     add(garmin, api)
     assert "example.com" not in api.done[0][1]["problem"]
+
+
+def test_move_a_planned_workout():
+    garmin, api = Calendar(), Api()
+    garmin.scheduled[50] = (7, "2026-12-22")
+    garmin.reschedule_workout = lambda schedule_id, day: garmin.scheduled.__setitem__(schedule_id, (garmin.scheduled[schedule_id][0], day)) \
+        if schedule_id in garmin.scheduled else (_ for _ in ()).throw(GarminConnectConnectionError("API Error 404 - Not Found"))
+    do_chore(garmin, api, {"command": "move_workout", "id": "move-4", "scheduleId": 50, "day": "2026-12-23"}, log=lambda _: None)
+    assert api.done == [("move-4", {"ok": True})] and garmin.scheduled[50] == (7, "2026-12-23")
+    # gone from the calendar in the meantime
+    do_chore(garmin, api, {"command": "move_workout", "id": "move-5", "scheduleId": 51, "day": "2026-12-23"}, log=lambda _: None)
+    assert api.done[-1] == ("move-5", {"ok": False, "problem": "That workout is no longer in the Garmin calendar."})

@@ -1,5 +1,5 @@
 // Workouts with steps that an assistant makes, put in the Garmin calendar by the Garmin crawler.
-// AI Coach changes nothing else in Garmin: removing only works for a workout from this table.
+// Removing only works for a workout from this table. Moving a planned workout to another day is in garminMoves.js.
 import { z } from 'zod';
 import * as db from './db/connection.js';
 
@@ -173,7 +173,8 @@ export async function nextChore() {
     ? { command: 'remove_workout', id: row.id, workoutId: row.workoutId, scheduleId: row.scheduleId }
     : { command: 'add_workout', id: row.id, day: row.day, workout: row.garmin };
 }
-export const choreWaiting = async () => Boolean(await db.queryOne(`SELECT 1 FROM "CoachWorkouts" WHERE status IN ('waiting', 'removing') LIMIT 1`));
+export const choreWaiting = async () => Boolean(await db.queryOne(`SELECT 1 FROM "CoachWorkouts" WHERE status IN ('waiting', 'removing')
+  UNION ALL SELECT 1 FROM "GarminMoves" WHERE status = 'waiting' LIMIT 1`));
 
 export async function choreDone(id, { ok, workoutId = null, scheduleId = null, problem = null }) {
   const row = await db.queryOne('SELECT status FROM "CoachWorkouts" WHERE id = $1', [id]);

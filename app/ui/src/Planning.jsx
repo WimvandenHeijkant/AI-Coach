@@ -220,7 +220,7 @@ function Entry({ entry: e, onOpen, onChanged }) {
         </div>
       ))}
       {e.activities.length === 0 && <div className="p-2"><Mark entry={e} />{e.status === 'done' && <span className="text-text-muted"> · not recorded</span>}</div>}
-      {(e.changed || e.own || e.note || byCoach(e)) && <Changed entry={e} onChanged={onChanged} />}
+      {(e.changed || e.own || e.note || byCoach(e) || e.garminMove) && <Changed entry={e} onChanged={onChanged} />}
     </div>
   );
 }
@@ -228,15 +228,18 @@ function Entry({ entry: e, onOpen, onChanged }) {
 // The athlete's own change to the plan. It is made through an assistant and can be undone here.
 function Changed({ entry: e, onChanged }) {
   const [error, setError] = useState(null);
-  const action = e.changed ? 'undo' : 'remove';
-  const who = byCoach(e) ? 'Made by AI Coach, in Garmin' : e.replacedBy ? 'Replaced in AI Coach; still in Garmin' : e.own ? 'Added by you' : 'Changed by you';
+  const m = e.garminMove, today = localToday();
+  // Moved in Garmin from here: going back is another move in Garmin, not only here.
+  const action = m && m.status !== 'failed' ? (m.status === 'moved' && m.fromDay >= today ? 'move-back' : null) : e.changed ? 'undo' : 'remove';
+  const who = m ? { moved: `Moved in Garmin from ${shortWeekday(m.fromDay)} ${dayMonth(m.fromDay)}; TrainingPeaks keeps the old day`, failed: `Not moved in Garmin${m.problem ? `: ${m.problem}` : ''}` }[m.status] ?? 'Being moved in Garmin'
+    : byCoach(e) ? 'Made by AI Coach, in Garmin' : e.replacedBy ? 'Replaced in AI Coach; still in Garmin' : e.own ? 'Added by you' : 'Changed by you';
   const act = async () => {
     try { await api(`data/plan/${encodeURIComponent(e.plannedId)}/${action}`, { method: 'POST' }); await onChanged(); } catch (err) { setError(err.message); }
   };
   return (
     <div className="px-2 pb-2 text-text-muted">
       {e.note && <p className="italic break-words">{e.note}</p>}
-      {who} · <button type="button" onClick={act} className="text-primary dark:text-info hover:underline">{words(action)}</button>
+      <span className={m?.status === 'failed' ? 'text-danger' : ''}>{who}</span>{action && <> · <button type="button" onClick={act} className="text-primary dark:text-info hover:underline">{action === 'move-back' ? 'Move back in Garmin' : words(action)}</button></>}
       {error && <p className="text-danger">{error}</p>}
     </div>
   );

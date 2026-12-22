@@ -20,10 +20,20 @@ calendar. From there it goes to your watch at the next sync. It is meant for a c
 
 - The assistant shows the workout first and puts it in Garmin only after you agree. Its targets come from your professional tests first, then from Garmin's zones.
 - Its name starts with **AI Coach:**. Only such workouts can be taken away again, by the assistant or with **remove** on the *Planned and done* page.
-  Nothing else in Garmin is changed, and nothing in TrainingPeaks.
+  Nothing else in Garmin is changed, apart from moving (below), and nothing in TrainingPeaks.
 - Does it take the place of a planned workout? That one stays in Garmin and TrainingPeaks, and shows here as **replaced**.
 - The Garmin crawler puts it there, so it must be running: within a few minutes, also during a long sync. At most 5 new workouts a day.
 - Only running and cycling for now.
+
+### Moving a planned workout in Garmin
+
+Rather do Thursday's ride on Friday? An assistant can move a planned workout to another day in the Garmin calendar itself, also one from TrainingPeaks,
+so your watch has it on that day.
+
+- The assistant says which workout moves from which day to which, and moves it only after you agree. At most 10 moves a day, to today or later.
+- **TrainingPeaks is not told.** There it stays on its old day, and your activity is not matched with it. Move it in TrainingPeaks too, or ask your coach,
+  when that matters to you. If TrainingPeaks puts it back on the old day in Garmin, AI Coach shows that too.
+- On the *Planned and done* page it shows as *Moved in Garmin*, with **Move back in Garmin** for as long as its old day has not passed.
 
 Garmin has no official way for this; it uses the same unofficial connection as the copying of your data.
 

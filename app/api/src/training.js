@@ -2,6 +2,7 @@
 import * as db from './db/connection.js';
 import { MOST_DAYS, planChangesBetween } from './planChanges.js';
 import { pendingWorkouts } from './coachWorkouts.js';
+import { movesOf } from './garminMoves.js';
 import { decoupling, matchPlan } from './planning.js';
 
 export const addDays = (day, n) => new Date(Date.parse(day) + n * 86400e3).toISOString().slice(0, 10);
@@ -49,7 +50,10 @@ export async function loadPlan(from, to) {
   const coach = await pendingWorkouts(range, [...calendar.rows, ...remembered.rows]);
   const entries = matchPlan({ calendar: calendar.rows, remembered: remembered.rows, activities: activities.rows, ...own, items: [...own.items, ...coach],
     today: today(), syncedFrom: limits.syncedFrom });
-  return { ...limits, today: today(), from, to, entries: entries.filter((e) => e.day >= from && e.day <= to) };
+  const shown = entries.filter((e) => e.day >= from && e.day <= to);
+  // moved in Garmin from here: also after Garmin's calendar has the new day
+  const moves = await movesOf([...new Set(shown.map((e) => e.plannedId).filter(Boolean))]);
+  return { ...limits, today: today(), from, to, entries: shown.map((e) => (moves.has(e.plannedId) ? { ...e, garminMove: moves.get(e.plannedId) } : e)) };
 }
 
 // Runs with what shows form and fitness.
