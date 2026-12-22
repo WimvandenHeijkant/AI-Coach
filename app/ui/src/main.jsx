@@ -9,6 +9,7 @@ import { ActivitiesPage, DailyPage } from './DataPages.jsx';
 import GuidePage from './GuidePage.jsx';
 import MeasurementsPage from './MeasurementsPage.jsx';
 import NotesPage from './NotesPage.jsx';
+import RoutesPage from './Routes.jsx';
 import SettingsPage from './SettingsPage.jsx';
 import { SettingsMenu } from './SettingsMenu.jsx';
 import { Notice } from './ui.jsx';
@@ -19,6 +20,7 @@ const PAGES = {
   dashboard: ['Dashboard', DashboardPage],
   activities: ['Activities', ActivitiesPage],
   notes: ['Notes', NotesPage],
+  routes: ['Routes', RoutesPage, 'optional'],
   daily: ['Daily values', DailyPage],
   measurements: ['Measurements', MeasurementsPage],
   crawlers: ['Crawlers', CrawlersPage],

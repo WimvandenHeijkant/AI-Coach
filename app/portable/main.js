@@ -104,7 +104,7 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(sig
 
 const { queryOne } = await import('../api/src/db/connection.js');
 if (demo && !await queryOne('SELECT 1 FROM "RawRecords" LIMIT 1')) await run([join(ROOT, 'tools', 'demo', 'load.py')], { DEMO_URL: `http://127.0.0.1:${port}` });
-if (!demo) { crawler('garmin'); crawler('withings'); }
+if (!demo) { crawler('garmin'); crawler('withings'); crawler('trainingpeaks'); }
 
 say(`\nAI Coach is running on ${address}\nYour data is in ${data}\nClose this window, or press Ctrl+C, to stop.\n`);
 openBrowser();

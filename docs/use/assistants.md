@@ -7,6 +7,7 @@ ChatGPT, Claude and other assistants can read your data through an [MCP](https:/
 - *I have a cold since Monday.* It is saved as a note, and asked about later.
 - *Move Thursday's ride to Friday.*
 - *I'd rather run than ride today. Make me a run instead of the planned ride, and put it on my watch.*
+- *Find me a route for Thursday's intervals, with the hard parts outside town.* See [Routes](routes.md).
 
 ## What they can do
 

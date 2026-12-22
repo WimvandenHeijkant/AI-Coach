@@ -153,7 +153,7 @@ export function Planning({ start }) {
             <Tile label="All training" value={duration(t.done + t.extra)}>Load {number(t.load)}</Tile>
             <Tile label="Movement" value={duration(t.movement)}>{t.movements} recorded, load {number(t.movementLoad)}</Tile>
           </div>
-          {view === 'week' && <Week from={p.from} entries={entries} today={data.today} onOpen={openActivity} onChanged={reload} />}
+          {view === 'week' && <Week from={p.from} entries={entries} peaks={data.onlyInTrainingPeaks ?? []} today={data.today} onOpen={openActivity} onChanged={reload} />}
           {view === 'month' && <Month {...{ from, to }} month={p.from.slice(0, 7)} entries={data.entries} today={data.today} onOpen={(d) => go({ view: 'week', day: d })} />}
           <div className="grid lg:grid-cols-2 gap-4">
             <Section title={`Hours per ${{ week: 'day', month: 'week', year: 'month' }[view]}`} hint={view === 'week' ? 'On the day you did it.' : `Select a ${view === 'year' ? 'month' : 'week'} to open it.`}>
@@ -180,7 +180,7 @@ const Mark = ({ entry }) => {
   return <span className={`font-medium ${tone}`}><span aria-hidden="true">{icon}</span> {label}</span>;
 };
 
-function Week({ from, entries, today, onOpen, onChanged }) {
+function Week({ from, entries, peaks, today, onOpen, onChanged }) {
   return (
     <div className="grid sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
       {days(from, addDays(from, 6)).map((d) => {
@@ -189,7 +189,8 @@ function Week({ from, entries, today, onOpen, onChanged }) {
           <Card key={d} className={`p-3 min-w-0 ${d === today ? 'ring-2 ring-primary' : ''}`}>
             <div className="flex justify-between text-sm mb-2"><strong>{shortWeekday(d)}</strong><span className="text-text-muted">{dayMonth(d)}</span></div>
             <div className="space-y-2 text-xs">{list.map((e, i) => <Entry key={i} entry={e} onOpen={onOpen} onChanged={onChanged} />)}</div>
-            {list.length === 0 && <p className="text-xs text-text-muted">{d < today ? 'Nothing recorded' : 'Nothing planned'}</p>}
+            {peaks.filter((t) => t.day === d).map((t) => <OnlyInTrainingPeaks key={t.uid} event={t} />)}
+            {list.length === 0 && !peaks.some((t) => t.day === d) && <p className="text-xs text-text-muted">{d < today ? 'Nothing recorded' : 'Nothing planned'}</p>}
           </Card>
         );
       })}
@@ -206,6 +207,7 @@ function Entry({ entry: e, onOpen, onChanged }) {
           <div className="font-medium break-words">{e.name}</div>
           {e.coachWorkout && e.coachWorkout !== 'scheduled' && <div className={e.coachWorkout === 'failed' ? 'text-danger' : 'text-text-muted'}>{e.coachWorkout === 'failed' ? 'Not in Garmin' : 'On its way to Garmin'}</div>}
           <div className="tabular-nums">{duration(e.plannedSeconds)}{e.plannedDay && e.plannedDay !== e.day && ` · planned for ${shortWeekday(e.plannedDay)} ${dayMonth(e.plannedDay)}`}</div>
+          {e.trainingPeaks && <Described text={e.trainingPeaks.description} />}
         </div>
       )}
       {e.activities.map((a) => (
@@ -221,6 +223,28 @@ function Entry({ entry: e, onOpen, onChanged }) {
       ))}
       {e.activities.length === 0 && <div className="p-2"><Mark entry={e} />{e.status === 'done' && <span className="text-text-muted"> · not recorded</span>}</div>}
       {(e.changed || e.own || e.note || byCoach(e) || e.garminMove) && <Changed entry={e} onChanged={onChanged} />}
+    </div>
+  );
+}
+
+// What TrainingPeaks says about a workout: its description and the coach's comments.
+function Described({ text }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-1 text-text-muted">
+      <button type="button" onClick={() => setOpen(!open)} className="text-primary dark:text-info hover:underline">{open ? 'Hide' : 'From TrainingPeaks'}</button>
+      {open && <p className="whitespace-pre-line break-words mt-1">{text}</p>}
+    </div>
+  );
+}
+
+// In TrainingPeaks, not in Garmin's calendar: shown, but not counted as done or missed.
+function OnlyInTrainingPeaks({ event: t }) {
+  return (
+    <div className="mt-2 rounded border border-dashed border-border p-2 text-xs">
+      <div className="text-text-muted">TrainingPeaks only{t.sport ? ` · ${words(t.sport)}` : ''}</div>
+      <div className="font-medium break-words">{t.title ?? 'Untitled'}</div>
+      {t.description && <Described text={t.description} />}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api, useApi } from './api.js';
-import { ConnectDialog, OAuthDialog, SettingsDialog } from './CrawlerDialogs.jsx';
+import { ConnectDialog, OAuthDialog, SettingsDialog, UrlDialog } from './CrawlerDialogs.jsx';
 import { day, duration, moment, number, words } from './format.js';
 import { Badge, Button, Card, Notice, Table } from './ui.jsx';
 
@@ -54,8 +54,8 @@ function Crawler({ crawler, reload }) {
     if (window.confirm(`Disconnect ${name}? Syncing stops. Data that was already fetched is kept.`)) act('disconnect');
   };
   const close = () => setDialog(null);
-  const connected = connection !== 'disconnected', oauth = crawler.manifest.login?.type === 'oauth';
-  const Connect = oauth ? OAuthDialog : ConnectDialog;
+  const connected = connection !== 'disconnected', oauth = crawler.manifest.login?.type === 'oauth', byUrl = crawler.manifest.login?.type === 'url';
+  const Connect = oauth ? OAuthDialog : byUrl ? UrlDialog : ConnectDialog;
 
   return (
     <section className="space-y-6">
@@ -79,8 +79,8 @@ function Crawler({ crawler, reload }) {
           </div>
         </div>
         {error && <Notice tone="danger" className="mt-4">{error}</Notice>}
-        {oauth && ['requested', 'checking'].includes(crawler.login?.state) && <Notice className="mt-4">Connecting…</Notice>}
-        {oauth && crawler.login?.state === 'failed' && <Notice tone="danger" className="mt-4">{crawler.login.message}</Notice>}
+        {(oauth || byUrl) && ['requested', 'checking'].includes(crawler.login?.state) && <Notice className="mt-4">Connecting…</Notice>}
+        {(oauth || byUrl) && crawler.login?.state === 'failed' && <Notice tone="danger" className="mt-4">{crawler.login.message}</Notice>}
         {!online && <Notice tone="warning" className="mt-4">The worker is not responding. Check the {source}-worker container.</Notice>}
         {!running && lastRun?.message && <Notice tone={RUN_STATUS[lastRun.status][0] === 'warning' ? 'warning' : 'danger'} className="mt-4">{lastRun.message}</Notice>}
         {running && <Progress run={lastRun} />}

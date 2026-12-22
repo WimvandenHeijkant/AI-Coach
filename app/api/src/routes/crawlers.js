@@ -71,6 +71,14 @@ export function crawlersRouter(baseUrl) {
 
   router.post('/:source/login', async (req, res) => {
     const { source } = req.params;
+    if ((await load(source)).manifest.login?.type === 'url') {
+      // a secret address, such as a calendar feed: handed to the worker once, which checks and keeps it
+      const url = String(req.body?.url ?? '').trim();
+      if (!/^(https|webcal):\/\/[^\s]{8,500}$/i.test(url)) throw fail(400, 'Paste the whole address, starting with webcal:// or https://');
+      if (await running(source)) throw fail(409, 'Stop the running sync first');
+      requestLogin(source, { url });
+      return res.json({ ok: true });
+    }
     const { email, password } = req.body ?? {};
     if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
       throw fail(400, 'E-mail and password are required');

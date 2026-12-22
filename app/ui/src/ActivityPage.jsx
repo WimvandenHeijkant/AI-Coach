@@ -8,6 +8,7 @@ import { RecordsDialog } from './DataPages.jsx';
 import { day, duration, number, words } from './format.js';
 import { Icon, sportColor, sportIcon } from './icons.jsx';
 import { RouteMap } from './RouteMap.jsx';
+import { ActivityRoads } from './Routes.jsx';
 import { Section, Tile } from './tiles.jsx';
 import { Button, Notice, Table } from './ui.jsx';
 import { DoneMark, workText } from './visuals.jsx';
@@ -53,6 +54,7 @@ export default function ActivityPage({ source, id }) {
         <Zones title="Zones of your test" hint={d.test && `${d.test.title}, ${day(d.test.day)}`} zones={d.test?.zones} unit="bpm" />
         <Zones title="Power zones" hint={d.meter?.percent ? 'Counted again with the corrected power' : undefined} zones={d.powerZones.filter((z) => z.seconds > 0).length ? d.powerZones : []} unit="W" />
       </div>
+      {d.route.length > 1 && <ActivityRoads source={a.source} id={a.id} sport={a.sport} />}
       {d.laps.length > 1 && <section className="space-y-3"><h2 className="text-xl font-bold">Laps</h2><Laps laps={d.laps} sport={a.sport} /></section>}
       <p className="flex flex-wrap items-center gap-3"><Button onClick={() => setRaw(true)}>Everything Garmin sent</Button>{d.file && <a className="text-sm text-primary dark:text-info hover:underline" href={`api/data/files/${a.source}/${encodeURIComponent(a.id)}`}>Download original recording</a>}</p>
       {raw && <RecordsDialog title={a.name ?? 'Activity'} source={a.source} id={a.id} onClose={() => setRaw(false)} />}

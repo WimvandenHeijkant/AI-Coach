@@ -3,6 +3,7 @@
 ![Planned and done](../assets/screenshots/plan.png)
 
 The plan is what is in your Garmin calendar, for example from TrainingPeaks. Each planned workout is matched with what you did.
+With the [TrainingPeaks calendar](../admin/sources.md#trainingpeaks-calendar) connected, you also see its descriptions, and what is only in TrainingPeaks, such as strength and rest days.
 
 | Mark | Meaning |
 |---|---|

@@ -15,6 +15,7 @@ import { correctPower, meterOf } from '../power.js';
 import { changePlan, planChange, plannedDay } from '../planChanges.js';
 import { createWorkout, MOST_PER_DAY, newWorkout, removeWorkout } from '../coachWorkouts.js';
 import { garminMove, moveInGarmin, MOST_PER_DAY as MOST_MOVES } from '../garminMoves.js';
+import { MOST_COURSES_PER_DAY, hideLine, knownStretches, newRoute, planRoute, plannedRoute, removeRoute, roadsOf, routesForWorkout, sendRoute, viewLink, workoutInput } from '../maps/store.js';
 import { sportGroup } from '../sports.js';
 import { HIDDEN_KINDS, shorten, withoutPrivate } from './private.js';
 
@@ -31,6 +32,7 @@ export const INSTRUCTIONS = `AI Coach holds the training and health data of one 
 - Not everything recorded is training. "movement" is everyday activity, such as cycling with the children: it is good and it counts, but report it apart and never judge it as a training session. Each activity says whether it counts as training or movement and why. That is a proposal from heart rate, duration and load, unless the user decided. When the user says otherwise, use set_training_or_movement. When a recent one has "sure": false, you may ask.
 - You can make a workout with steps (warm-up, intervals, cool-down, with heart rate, pace or power targets) and put it in the Garmin calendar with create_garmin_workout, for example when the user wants to run instead of ride, or has no coach. Always show the workout first: day, steps, targets and why, and call the tool only after the user agreed to that version. Base targets on get_lab_tests first, then Garmin's zones, and on the training guide, recent load and how the user feels. When it takes the place of a planned workout, pass its plannedId as replaces: that one stays in Garmin and TrainingPeaks and counts here as replaced. Only workouts made this way can be removed again (remove_garmin_workout).
 - A planned workout in the Garmin calendar, also one from TrainingPeaks, can be moved to another day there with move_garmin_workout, so the watch has it on that day. First say which workout, from which day to which, and that TrainingPeaks keeps it on its old day (the user or the coach moves it there), and call the tool only after the user agreed. Never promise other changes in Garmin or TrainingPeaks.
+- Routes: AI Coach lays every recorded ride and run on OpenStreetMap, so you can read what the roads were like: sections with road type, in town or outside, surface, traffic, stops (traffic lights, give way, crossings, roundabouts, barriers, sharp turns) and clear stretches without them, with speed and heart rate there (get_activity_route). get_route_stretches gives the clear stretches the user uses, from home; find_routes_for_workout finds recorded routes where the hard parts of a workout fall on clear stretches; plan_route makes a new route from home along chosen stretches, or again along a recorded one, and says where each interval would fall. Think like a coach: warm up easy, also through town; intervals on long clear stretches outside town, with the wind and the light in mind; cool down on the way home. Places are given as km from home and a direction, never coordinates; the user sees the route on a map in AI Coach (the view link). Put a route in Garmin as a course (put_route_in_garmin) only after the user agreed to it.
 - For how hard to train, look at get_training_load (acute against chronic load, load focus) together with sleep score and heart rate variability against its normal range.
 - get_lab_tests has professional tests, such as a lactate test. Where they differ from Garmin's zones, they go first.
 - The training guide is the user's own goal and training philosophy. If get_overview says there is one, read it with get_training_guide before you judge training or give advice, and advise in its spirit.
@@ -80,6 +82,7 @@ const planEntry = (e) => tidy({
   day: e.day, status: e.status, sport: e.sport, name: e.name, plannedDay: e.plannedDay === e.day ? null : e.plannedDay,
   plannedMinutes: minutes(e.plannedSeconds), donePercentOfPlannedTime: e.share == null ? null : Math.round(e.share * 100), plannedId: e.plannedId, workBlocks: e.work?.planned ? e.work : null, note: e.note, changedByUser: e.changed || null, addedByUser: (e.own && !e.coachWorkout) || null,
   replacedBy: e.replacedBy ?? null, madeByAiCoach: e.coachWorkout ?? (e.name?.startsWith('AI Coach: ') || null),
+  trainingPeaksDescription: e.trainingPeaks?.description ?? null,
   movedInGarmin: e.garminMove ? tidy({ from: e.garminMove.fromDay, to: e.garminMove.toDay, status: e.garminMove.status, problem: e.garminMove.problem }) : null,
   activities: e.activities.length ? e.activities.map((a) => tidy({ id: a.id, name: a.name, type: a.type, minutes: minutes(a.seconds),
     distanceKm: a.km ? round(a.km, 2) : null, averageHeartRateBpm: a.heartRate, trainingLoad: round(a.load, 0), countsAs: a.countsAs })) : null,
@@ -148,13 +151,14 @@ export const TOOLS = [
   },
   {
     name: 'get_training_plan', title: 'Planned versus done',
-    description: 'Every planned workout and every activity per day, matched: done, missed, planned (still to come), extra (training without a plan), skipped (on purpose; replacedBy names the workout made by AI Coach that took its place), other (planned, but not training), movement (everyday activity, not training) or unknown. With totals. At most 100 days; for longer periods use get_training_summary.',
+    description: 'Every planned workout and every activity per day, matched. With the TrainingPeaks calendar connected, entries have the description and coach comments from TrainingPeaks, and onlyInTrainingPeaks lists what TrainingPeaks has that is not in the Garmin calendar, such as strength, rest days and notes (not counted as done or missed). Status: done, missed, planned (still to come), extra (training without a plan), skipped (on purpose; replacedBy names the workout made by AI Coach that took its place), other (planned, but not training), movement (everyday activity, not training) or unknown. With totals. At most 100 days; for longer periods use get_training_summary.',
     input: range,
     async run(args) {
       checkRange(args, 100);
-      const { entries, syncedFrom, calendarFrom } = await loadPlan(args.from, args.to);
+      const { entries, syncedFrom, calendarFrom, onlyInTrainingPeaks } = await loadPlan(args.from, args.to);
       return { ...args, activitiesFrom: syncedFrom, missedWorkoutsKnownFrom: calendarFrom, totals: totals(entries),
-        notes: (await notesBetween(args.from, args.to)).map(noteEntry), entries: entries.map(planEntry) };
+        notes: (await notesBetween(args.from, args.to)).map(noteEntry), entries: entries.map(planEntry),
+        ...(onlyInTrainingPeaks.length && { onlyInTrainingPeaks: onlyInTrainingPeaks.map(({ uid: _u, ...t }) => tidy(t)) }) };
     },
   },
   {
@@ -317,6 +321,64 @@ export const TOOLS = [
     async run(args, { by }) {
       return { ...await moveInGarmin(args, by, today()),
         note: 'Garmin is changed within a few minutes, while the Garmin crawler runs; the watch follows at its next sync. TrainingPeaks still has it on the old day.' };
+    },
+  },
+  {
+    name: 'get_activity_route', title: 'The roads of an activity',
+    description: 'What the route of a recorded ride, run or walk was like, from OpenStreetMap: sections (from and to km, road type, in town or outside, surface, traffic, stops by kind, longest clear km, climb, and minutes, speed and heart rate there), and the clear stretches without stops. Compare with the laps of get_activity to see where intervals were done. Places are km from home and a direction.',
+    input: { id: z.string().max(40).describe('The id from list_activities or get_training_plan') },
+    async run({ id }) {
+      const roads = await roadsOf('garmin', id);
+      if (!roads) throw explain('Routes are not set up on this server.');
+      if (roads.status !== 'ok') return { status: roads.status, note: { waiting: 'Not laid on the map yet; that happens in the background within minutes.', no_track: 'This activity has no GPS track.', no_map: 'There is no map data for that area.', failed: 'The route could not be read.' }[roads.status] };
+      return { ...roads, clearStretches: roads.clearStretches.map(hideLine) };
+    },
+  },
+  {
+    name: 'get_route_stretches', title: 'Stretches you use',
+    description: 'The clear stretches of the user: parts of recorded routes without traffic lights, give way, crossings, roundabouts, barriers or sharp turns, grouped where they lie on the same road. Each with km, road type, in town or outside, paved, traffic, climb, the way it runs, how far from home (start and end), how often used and the typical speed there. Use their ids in plan_route.',
+    input: { sport: z.enum(['cycling', 'running']), minKm: z.number().min(0).max(100).default(0), maxKmFromHome: z.number().min(0).max(200).optional(), most: z.number().int().min(1).max(60).default(25) },
+    async run({ sport, minKm, maxKmFromHome, most }) {
+      const list = (await knownStretches(sport)).filter((x) => x.km >= minKm && (maxKmFromHome == null || (x.fromHome?.km ?? 0) <= maxKmFromHome));
+      return { total: list.length, stretches: list.slice(0, most).map(hideLine) };
+    },
+  },
+  {
+    name: 'find_routes_for_workout', title: 'Routes that suit a workout',
+    description: 'Recorded routes from home where the hard parts of a workout fall on clear stretches. Give a planned workout (plannedId) or the workout as blocks. For each route: where each hard part would fall, whether it fits, and how far to ride or run on easy to get there. Speeds come from recent activities unless given.',
+    input: { sport: z.enum(['cycling', 'running']), ...workoutInput },
+    run: (args) => routesForWorkout(args),
+  },
+  {
+    name: 'plan_route', title: 'Make a route', writes: true,
+    description: `Makes a route from home along known stretches (from get_route_stretches, in order, either way), or again along a recorded route (fromActivity), on OpenStreetMap with a route planner on this server. Gives its sections, its clear stretches, and with a workout (plannedId or blocks) where each hard part would fall. It is kept in AI Coach as a draft; the user sees it on a map at the view link. Nothing goes to Garmin: that is put_route_in_garmin.`,
+    input: newRoute, logged: ({ sport, name, stretches, fromActivity }) => ({ sport, name, stretches: stretches?.length ?? 0, fromActivity }),
+    run: (args, { by }) => planRoute(args, by),
+  },
+  {
+    name: 'get_planned_route', title: 'A route that was made',
+    description: 'A route made with plan_route: its sections, clear stretches, how a workout fits, and whether it is in Garmin.',
+    input: { routeId: z.number().int().positive() },
+    async run({ routeId }) {
+      const r = await plannedRoute(routeId);
+      if (!r) throw explain('No route with that id.');
+      return { ...r, view: viewLink(r.id) };
+    },
+  },
+  {
+    name: 'put_route_in_garmin', title: 'Put a route in Garmin', writes: true, outside: true,
+    description: `Puts a route made with plan_route in Garmin as a private course, named "AI Coach: " and its name, from where it goes to the watch. Only after the user agreed to this route. At most ${MOST_COURSES_PER_DAY} a day.`,
+    input: { routeId: z.number().int().positive() },
+    async run({ routeId }) {
+      return { ...await sendRoute(routeId), note: 'It goes to Garmin within a few minutes, while the Garmin crawler runs. On the watch it is under Courses after its next sync.' };
+    },
+  },
+  {
+    name: 'remove_route_from_garmin', title: 'Take a route out of Garmin', writes: true, replaces: true, outside: true,
+    description: 'Takes a course that put_route_in_garmin made out of Garmin again. Other courses cannot be removed.',
+    input: { routeId: z.number().int().positive() },
+    async run({ routeId }) {
+      return { ...await removeRoute(routeId), note: 'Garmin is changed within a few minutes, while the Garmin crawler runs.' };
     },
   },
   {

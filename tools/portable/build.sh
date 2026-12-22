@@ -33,7 +33,7 @@ find "$out/app" -path '*/node_modules/*' \( -name '*.map' -o -name '*.d.ts' -o -
 if find "$out/app" -name '*.node' | grep .; then echo "These only work on the system that built them"; exit 1; fi
 
 echo "Crawlers"
-for source in garmin withings; do cp -r "tools/crawlers/$source" "$out/tools/crawlers/$source"; rm -rf "$out/tools/crawlers/$source"/{.venv,tests,Dockerfile,.dockerignore,.pytest_cache}; done
+for source in garmin withings trainingpeaks; do cp -r "tools/crawlers/$source" "$out/tools/crawlers/$source"; rm -rf "$out/tools/crawlers/$source"/{.venv,tests,Dockerfile,.dockerignore,.pytest_cache}; done
 cp -r tools/demo "$out/tools/demo"; mkdir "$out/tools/portable"; cp tools/portable/crawler.py "$out/tools/portable"
 find "$out/tools" -name __pycache__ -prune -exec rm -rf {} +
 
@@ -47,7 +47,7 @@ tar xzf "$file" -C "$out/runtime"
 rm -rf "$out/runtime/python"/{tcl,include,libs,share} "$out/runtime/python/$lib"/{test,idlelib,tkinter,ensurepip,turtledemo,lib2to3} "$out/runtime/python"/lib/{tcl,tk,itcl,thread}*
 pip=(python3 -m pip install --quiet --disable-pip-version-check --root-user-action=ignore --no-compile --only-binary=:all: --python-version 3.12 --implementation cp)
 for p in "${platforms[@]}"; do pip+=(--platform "$p"); done
-"${pip[@]}" --target "$work/site" -r tools/crawlers/garmin/requirements.txt -r tools/crawlers/withings/requirements.txt
+"${pip[@]}" --target "$work/site" -r tools/crawlers/garmin/requirements.txt -r tools/crawlers/withings/requirements.txt -r tools/crawlers/trainingpeaks/requirements.txt
 rm -rf "$out/runtime/python/$lib/site-packages"; cp -r "$work/site" "$out/runtime/python/$lib/site-packages"
 
 echo "Package"

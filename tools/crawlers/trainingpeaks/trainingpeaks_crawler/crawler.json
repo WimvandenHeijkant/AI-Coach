@@ -1,0 +1,11 @@
+{
+  "type": "trainingpeaks",
+  "displayName": "TrainingPeaks",
+  "login": { "type": "url", "label": "Calendar address",
+    "hint": "In TrainingPeaks: Settings, Account, Calendar, the Calendar Sync (webcal) address. Needs TrainingPeaks Premium. It is a secret: only this crawler keeps it." },
+  "groups": [
+    { "id": "calendar", "label": "Planned workouts", "required": true,
+      "description": "What TrainingPeaks has in your calendar, from 5 days back to 14 days ahead: workouts with their description and coach comments, also those that do not go to Garmin, such as strength, rest days and notes. Read only: nothing is changed in TrainingPeaks.",
+      "kinds": ["tp_event", "tp_calendar"] }
+  ]
+}

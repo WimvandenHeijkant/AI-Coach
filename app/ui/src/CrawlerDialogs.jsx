@@ -77,6 +77,40 @@ export function ConnectDialog({ crawler, reload, onClose }) {
   );
 }
 
+// A source that gives a secret address, such as a calendar feed. The worker checks and keeps it; it is not stored here.
+export function UrlDialog({ crawler, reload, onClose }) {
+  const { source, login, connection, manifest } = crawler;
+  const [url, setUrl] = useState('');
+  const [started, setStarted] = useState(false);
+  const [error, setError] = useState(null);
+  const state = started ? login?.state : null;
+  useEffect(() => {
+    if (!started) return undefined;
+    const timer = setInterval(reload, 1500);
+    return () => clearInterval(timer);
+  }, [started, reload]);
+  const finished = started && !login && connection === 'connected';
+  useEffect(() => { if (finished) onClose(); }, [finished, onClose]);
+  const send = async (e) => {
+    e.preventDefault();
+    setError(null);
+    try { await api(`crawlers/${source}/login`, { method: 'POST', body: { url } }); setUrl(''); setStarted(true); await reload(); } catch (err) { setError(err.message); }
+  };
+  const cancel = () => { if (started) api(`crawlers/${source}/login`, { method: 'DELETE' }).then(reload, () => {}); onClose(); };
+  const busy = state === 'requested' || state === 'checking', problem = error || (state === 'failed' && login.message);
+  return (
+    <Modal title={`Connect ${crawler.name}`} onClose={cancel}>
+      {problem && <Notice tone="danger" className="mb-4">{problem}</Notice>}
+      <form onSubmit={send} className="space-y-4">
+        <Field label={manifest.login.label ?? 'Address'} hint={manifest.login.hint}>
+          <input className={inputStyle} type="password" value={url} onChange={(e) => setUrl(e.target.value)} required={!busy} autoComplete="off" disabled={busy} placeholder="webcal://…" />
+        </Field>
+        <Buttons><Button onClick={cancel}>Cancel</Button><Button type="submit" variant="primary" disabled={busy}>{busy ? 'Checking…' : 'Connect'}</Button></Buttons>
+      </form>
+    </Modal>
+  );
+}
+
 // A source with its own sign-in page. It needs an app of your own there, once.
 export function OAuthDialog({ crawler, reload, onClose }) {
   const { source, name, manifest, appPending } = crawler;

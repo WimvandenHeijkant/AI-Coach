@@ -174,7 +174,8 @@ export async function nextChore() {
     : { command: 'add_workout', id: row.id, day: row.day, workout: row.garmin };
 }
 export const choreWaiting = async () => Boolean(await db.queryOne(`SELECT 1 FROM "CoachWorkouts" WHERE status IN ('waiting', 'removing')
-  UNION ALL SELECT 1 FROM "GarminMoves" WHERE status = 'waiting' LIMIT 1`));
+  UNION ALL SELECT 1 FROM "GarminMoves" WHERE status = 'waiting'
+  UNION ALL SELECT 1 FROM "PlannedRoutes" WHERE status IN ('waiting', 'removing') LIMIT 1`));
 
 export async function choreDone(id, { ok, workoutId = null, scheduleId = null, problem = null }) {
   const row = await db.queryOne('SELECT status FROM "CoachWorkouts" WHERE id = $1', [id]);

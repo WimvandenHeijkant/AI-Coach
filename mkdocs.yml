@@ -26,12 +26,13 @@ nav:
   - Use:
       - Dashboard: use/dashboard.md
       - Planned and done: use/planning.md
+      - Routes: use/routes.md
       - The coach: use/coach.md
       - Notes, goal and philosophy: use/notes.md
       - Measurements: use/measurements.md
       - AI assistants: use/assistants.md
   - Run:
-      - Garmin and Withings: admin/sources.md
+      - Garmin, Withings, TrainingPeaks: admin/sources.md
       - Sign-in: admin/authentication.md
       - Settings: admin/settings.md
       - Security and privacy: admin/security.md

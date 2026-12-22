@@ -60,12 +60,13 @@ export async function material(kind, about, settings) {
     confirmedTests(), weatherFor(settings.place, now), messages(addDays(day, -3), day), loadPlan(day, addDays(day, 10)),
   ]);
   const ahead = planned.entries.filter((e) => e.plannedId && e.status === 'planned' && (kind === 'before' ? e.plannedId === about : e.day === day));
-  const workouts = await Promise.all(ahead.map(async (e) => ({ day: e.day, name: e.name, sport: e.sport, plannedMinutes: e.plannedSeconds && Math.round(e.plannedSeconds / 60), note: e.note, steps: await stepsAhead(e.plannedId) })));
+  const workouts = await Promise.all(ahead.map(async (e) => ({ day: e.day, name: e.name, sport: e.sport, plannedMinutes: e.plannedSeconds && Math.round(e.plannedSeconds / 60), note: e.note,
+    ...(e.trainingPeaks && { descriptionFromTrainingPeaks: e.trainingPeaks.description }), steps: await stepsAhead(e.plannedId) })));
   if (kind === 'before' && !workouts.length) throw refuse('This workout is not in the plan any more.', 404);
   const { todayValues: _today, trainingGuide: _guide, recentNotes, ...rest } = overview;
   return {
     now, weekday: new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long' }), overview: { ...rest, notes: recentNotes },
-    last14Days: days.days, trainingLoad: { perDay: load.days, focus: load.loadFocus4WeeksUntilEnd }, planAndDone: plan.entries,
+    last14Days: days.days, trainingLoad: { perDay: load.days, focus: load.loadFocus4WeeksUntilEnd }, planAndDone: plan.entries, ...(plan.onlyInTrainingPeaks && { onlyInTrainingPeaks: plan.onlyInTrainingPeaks }),
     ...(kind === 'after' ? { activity: await activityFor(about) } : kind === 'before' ? { workout: workouts[0] } : { workoutsToday: workouts }),
     labTests: tests.slice(0, 3), weather: weather ?? 'not available', earlierMessages: earlier.map((m) => ({ at: m.createdAt, kind: m.kind, title: m.title, text: m.text })),
   };

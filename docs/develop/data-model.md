@@ -30,6 +30,10 @@ Original recordings are files in `data/files/garmin/activity_file/`.
 | `"PlanChanges"`, `"PlanItems"` | Changes to the plan, and things you added |
 | `"ActivityLabels"` | Your choice between training and movement |
 | `"LabTests"`, `"PowerMeters"` | Professional tests, corrections |
+| `"CoachWorkouts"`, `"GarminMoves"`, `"PlannedRoutes"` | What goes to Garmin after you agreed: workouts, moves and routes, with their state |
+
+`"RouteAnalyses"` holds the roads of each activity, derived from its track and the map; it is made again when the analysis changes (`VERSION` in `maps/store.js`).
+The TrainingPeaks calendar is raw data too: `trainingpeaks`, `tp_event` per item, and `tp_calendar` with what the feed held last time.
 
 The rest is for the app itself: `"Crawlers"`, `"SyncRuns"`, `"Sessions"`, `"Preferences"`, `"CoachSettings"`, `"CoachMessages"`, `"McpCalls"`.
 

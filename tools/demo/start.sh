@@ -11,6 +11,6 @@ export AUTH_ENABLED=false OIDC_ISSUER= OIDC_CLIENT_ID= OIDC_CLIENT_SECRET= OIDC_
 export DEMO_URL="http://localhost:$WEB_PORT"
 compose=(docker compose -f docker-compose.yml -f tools/demo/compose.yml)
 if [ "${1:-}" = down ]; then exec "${compose[@]}" down --volumes; fi
-"${compose[@]}" up -d --build --wait postgres web
+"${compose[@]}" up -d --build --wait postgres web brouter maps
 if ! python3 tools/demo/load.py; then echo "Nothing was loaded; see the message above."; fi
 echo "Open $DEMO_URL"

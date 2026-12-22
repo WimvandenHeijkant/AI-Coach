@@ -45,9 +45,11 @@ services:
       # MCP server for AI assistants; off until both are set. See the AI assistants page.
       MCP_OIDC_ISSUER: "${MCP_OIDC_ISSUER:-}"
       MCP_OIDC_CLIENT_ID: "${MCP_OIDC_CLIENT_ID:-}"
+      # The route planner below. Leave empty to go without routes.
+      BROUTER_URL: "${BROUTER_URL-http://brouter:17777}"
     ports:
       - "127.0.0.1:${WEB_PORT:-3001}:3001"
-    networks: [default, db]
+    networks: [default, db, routing]
     volumes:
       - "${FILES_PATH:-./data/files}:/data/files"
       - web_secrets:/data/secrets   # the Claude API key, entered in the GUI
@@ -91,11 +93,58 @@ services:
     cap_drop: [ALL]
     pids_limit: 128
 
+  # Reads the TrainingPeaks calendar feed (Premium). The secret address is kept in its own volume only.
+  trainingpeaks-worker:
+    build: ./tools/crawlers/trainingpeaks
+    restart: unless-stopped
+    environment:
+      WEB_API_URL: "http://web:3001/api"
+      CRAWLER_API_KEY: "${CRAWLER_API_KEY}"
+      TZ: "${TZ:-Europe/Amsterdam}"
+    volumes:
+      - trainingpeaks_tokens:/data/tokens
+    depends_on:
+      web: { condition: service_healthy }
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    pids_limit: 64
+
+  # Routes: BRouter plans and reads routes on OpenStreetMap data. It has no internet access and no keys;
+  # the maps service fetches the map data of the areas where you train (about 100-400 MB each).
+  brouter:
+    build: ./tools/brouter
+    restart: unless-stopped
+    networks: [routing]
+    volumes:
+      - map_data:/segments4:ro
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    pids_limit: 128
+    mem_limit: 400m
+
+  maps:
+    build: ./tools/maps
+    restart: unless-stopped
+    environment:
+      WEB_API_URL: "http://web:3001/api"
+      CRAWLER_API_KEY: "${CRAWLER_API_KEY}"
+    volumes:
+      - map_data:/segments4
+    depends_on:
+      web: { condition: service_healthy }
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    pids_limit: 64
+
 networks:
   db:
+  routing:
+    internal: true   # no way out
 
 volumes:
   postgres_data:
   web_secrets:
   garmin_tokens:
   withings_tokens:
+  map_data:
+  trainingpeaks_tokens:

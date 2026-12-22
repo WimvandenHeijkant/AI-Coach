@@ -3,6 +3,7 @@ import * as db from './db/connection.js';
 import { MOST_DAYS, planChangesBetween } from './planChanges.js';
 import { pendingWorkouts } from './coachWorkouts.js';
 import { movesOf } from './garminMoves.js';
+import { trainingPeaksBetween, withTrainingPeaks } from './trainingPeaks.js';
 import { decoupling, matchPlan } from './planning.js';
 
 export const addDays = (day, n) => new Date(Date.parse(day) + n * 86400e3).toISOString().slice(0, 10);
@@ -52,8 +53,9 @@ export async function loadPlan(from, to) {
     today: today(), syncedFrom: limits.syncedFrom });
   const shown = entries.filter((e) => e.day >= from && e.day <= to);
   // moved in Garmin from here: also after Garmin's calendar has the new day
-  const moves = await movesOf([...new Set(shown.map((e) => e.plannedId).filter(Boolean))]);
-  return { ...limits, today: today(), from, to, entries: shown.map((e) => (moves.has(e.plannedId) ? { ...e, garminMove: moves.get(e.plannedId) } : e)) };
+  const [moves, peaks] = await Promise.all([movesOf([...new Set(shown.map((e) => e.plannedId).filter(Boolean))]), trainingPeaksBetween(from, to)]);
+  const { entries: plan, onlyInTrainingPeaks } = withTrainingPeaks(shown.map((e) => (moves.has(e.plannedId) ? { ...e, garminMove: moves.get(e.plannedId) } : e)), peaks);
+  return { ...limits, today: today(), from, to, entries: plan, onlyInTrainingPeaks };
 }
 
 // Runs with what shows form and fitness.

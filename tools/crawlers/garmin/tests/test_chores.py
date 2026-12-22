@@ -1,5 +1,7 @@
 """Putting a workout in the Garmin calendar and taking it off, against a made-up Garmin."""
 
+from pathlib import Path
+
 from garminconnect import GarminConnectConnectionError
 
 from garmin_crawler.chores import do_chore
@@ -83,3 +85,41 @@ def test_move_a_planned_workout():
     # gone from the calendar in the meantime
     do_chore(garmin, api, {"command": "move_workout", "id": "move-5", "scheduleId": 51, "day": "2026-12-23"}, log=lambda _: None)
     assert api.done[-1] == ("move-5", {"ok": False, "problem": "That workout is no longer in the Garmin calendar."})
+
+
+class Courses:
+    def __init__(self, not_ready=False):
+        self.saved, self.not_ready, self.sent = {}, not_ready, None
+
+    def import_course(self, path):
+        self.sent = Path(path).read_text()
+        return {"courseId": None, "courseName": "x", "geoPoints": [{"latitude": 52.0, "longitude": 5.0}], "distanceMeter": None, "courseLines": [{}],
+                "displayName": "someone"}
+
+    def create_course(self, body):
+        assert "displayName" not in body and body["courseName"].startswith("AI Coach") and body["startPoint"]["latitude"] == 52.0
+        self.saved[900] = body
+        return {"courseId": 900}
+
+    def delete_course(self, course_id):
+        if self.not_ready:
+            raise GarminConnectConnectionError("API Error 429 - The course [900] is not yet ready to delete or update")
+        if course_id not in self.saved:
+            raise GarminConnectConnectionError("API Error 404 - Not Found")
+        del self.saved[course_id]
+
+
+def test_a_route_as_course_and_back():
+    garmin, api = Courses(), Api()
+    do_chore(garmin, api, {"command": "add_course", "id": "route-2", "name": "AI Coach: Dijk & terug", "sport": "road_biking",
+                           "points": [[52.0, 5.0, 1.0], [52.01, 5.01, None]]}, log=lambda _: None)
+    assert api.done == [("route-2", {"ok": True, "courseId": 900})]
+    assert "Dijk &amp; terug" in garmin.sent and garmin.saved[900]["activityTypePk"] == 10 and garmin.saved[900]["rulePK"] == 2
+    do_chore(garmin, api, {"command": "remove_course", "id": "route-2", "courseId": 900}, log=lambda _: None)
+    assert api.done[-1] == ("route-2", {"ok": True}) and not garmin.saved
+
+
+def test_a_course_not_ready_yet():
+    garmin, api = Courses(not_ready=True), Api()
+    do_chore(garmin, api, {"command": "remove_course", "id": "route-3", "courseId": 900}, log=lambda _: None)
+    assert api.done == [("route-3", {"ok": False, "problem": "Garmin is still busy with it. Try again in a few minutes."})]

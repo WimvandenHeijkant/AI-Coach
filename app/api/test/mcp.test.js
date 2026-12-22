@@ -42,17 +42,17 @@ test('without a token the assistant learns where to sign in', async () => {
   assert.deepEqual(meta.authorization_servers, [config.issuer]);
 });
 
-test('a good token works; only eight tools write', async () => {
+test('a good token works; only eleven tools write', async () => {
   const t = await token();
   const init = await call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'x', version: '1' } }, t);
   assert.match((await init.json()).result.instructions, /followUpsDue/);
   const { result } = await (await call('tools/list', {}, t)).json();
   assert.ok(result.tools.length >= 8);
-  assert.ok(result.tools.every((x) => x.annotations.destructiveHint === ['change_plan', 'remove_garmin_workout', 'move_garmin_workout', 'save_training_guide'].includes(x.name) && x.inputSchema.type === 'object'));
+  assert.ok(result.tools.every((x) => x.annotations.destructiveHint === ['change_plan', 'remove_garmin_workout', 'move_garmin_workout', 'remove_route_from_garmin', 'save_training_guide'].includes(x.name) && x.inputSchema.type === 'object'));
   assert.deepEqual(result.tools.filter((x) => !x.annotations.readOnlyHint).map((x) => x.name),
-    ['set_training_or_movement', 'change_plan', 'create_garmin_workout', 'remove_garmin_workout', 'move_garmin_workout', 'save_training_guide', 'add_note', 'update_note']);
+    ['set_training_or_movement', 'change_plan', 'create_garmin_workout', 'remove_garmin_workout', 'move_garmin_workout', 'plan_route', 'put_route_in_garmin', 'remove_route_from_garmin', 'save_training_guide', 'add_note', 'update_note']);
   // only these reach outside AI Coach
-  assert.deepEqual(result.tools.filter((x) => x.annotations.openWorldHint).map((x) => x.name), ['create_garmin_workout', 'remove_garmin_workout', 'move_garmin_workout']);
+  assert.deepEqual(result.tools.filter((x) => x.annotations.openWorldHint).map((x) => x.name), ['create_garmin_workout', 'remove_garmin_workout', 'move_garmin_workout', 'put_route_in_garmin', 'remove_route_from_garmin']);
 });
 
 test('wrong tokens are refused', async () => {

@@ -7,7 +7,7 @@
 | Training and health data, notes, messages of the coach | The database, volume `postgres_data` |
 | Original recordings with GPS tracks, PDFs of tests | `data/files` |
 | Claude API key | A file in the volume `web_secrets`; never shown again, not in the database or the log |
-| Garmin session, Withings secret and tokens | Volumes `garmin_tokens` and `withings_tokens` |
+| Garmin session, Withings secret and tokens, TrainingPeaks calendar address | Volumes `garmin_tokens`, `withings_tokens` and `trainingpeaks_tokens` |
 | Passwords and sign-in settings | `.env`, readable only by you |
 
 None of this is encrypted by AI Coach itself. Use an encrypted disk if someone else can get at the machine.
@@ -21,6 +21,8 @@ None of this is encrypted by AI Coach itself. Use an encrypted disk if someone e
 | The supplier of your AI assistant | What it asks for | When you [connect one](../use/assistants.md) and ask something |
 | Open-Meteo | A place, rounded to about 10 km | With a message of the coach, if you set a place |
 | OpenStreetMap | Roughly where you trained | If you turn on the map behind a route |
+| brouter.de | Which 5 by 5 degree map squares you need | When the [route planner](../use/routes.md) downloads its map |
+| Garmin | A route, as a course | When you put a [route](../use/routes.md) in Garmin |
 
 Coordinates, places, personal details and serial numbers are filtered out before anything goes to an AI. Not filtered: your own notes, and the names of activities and workouts. Garmin often starts the name of an activity with the town.
 

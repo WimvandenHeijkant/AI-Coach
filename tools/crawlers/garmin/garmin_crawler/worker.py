@@ -50,7 +50,7 @@ class Worker:
             self.login(order["email"], order["password"])
         elif command == "run":
             self.run(order["config"])
-        elif command in ("add_workout", "remove_workout", "move_workout"):
+        elif command in ("add_workout", "remove_workout", "move_workout", "add_course", "remove_course"):
             client = self.open_session()
             if client is None:
                 self.api.chore_done(order["id"], ok=False, problem="The Garmin session could not be opened. Connect Garmin again.")

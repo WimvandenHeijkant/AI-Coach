@@ -2,7 +2,7 @@
 
 > Your own copy of your training and health data, with a coach that reads it.
 
-AI Coach copies everything from Garmin Connect (and weight from Withings) to a database of your own. It shows what matters
+AI Coach copies everything from Garmin Connect (weight from Withings, descriptions from the TrainingPeaks calendar) to a database of your own. It shows what matters
 today, compares what was planned with what you did, and writes a short piece of advice each day. ChatGPT and Claude can read
 the same data through an MCP server, so you can simply ask about your training.
 
@@ -46,6 +46,7 @@ Open <http://localhost:3001> and go to **Crawlers → Garmin Connect → Connect
 | **[Planned and done](docs/use/planning.md)** | How much of each workout you did, and whether the intervals were as planned |
 | **[The coach](docs/use/coach.md)** | A short message by Claude in the morning, before a workout and after it |
 | **[AI assistants](docs/use/assistants.md)** | Ask ChatGPT or Claude about your training, let them save your notes, and make a workout that goes to your watch |
+| **[Routes](docs/use/routes.md)** | The roads of each ride and run from OpenStreetMap, and a route that fits a workout, to your watch |
 | **[Measurements](docs/use/measurements.md)** | Lactate tests from a PDF, and a correction for a power meter that is off |
 | **Your data stays** | Every answer from Garmin is kept unchanged, with the original recordings |
 
@@ -54,8 +55,8 @@ Open <http://localhost:3001> and go to **Crawlers → Garmin Connect → Connect
 ## Documentation
 
 - **Start**: [Quick start](docs/quickstart.md) · [Portable version](docs/portable.md)
-- **Use**: [Dashboard](docs/use/dashboard.md) · [Planned and done](docs/use/planning.md) · [The coach](docs/use/coach.md) · [Notes, goal and philosophy](docs/use/notes.md) · [Measurements](docs/use/measurements.md) · [AI assistants](docs/use/assistants.md)
-- **Run**: [Garmin and Withings](docs/admin/sources.md) · [Sign-in](docs/admin/authentication.md) · [Settings](docs/admin/settings.md) · [Security and privacy](docs/admin/security.md) · [Backup and updates](docs/admin/backup.md)
+- **Use**: [Dashboard](docs/use/dashboard.md) · [Planned and done](docs/use/planning.md) · [Routes](docs/use/routes.md) · [The coach](docs/use/coach.md) · [Notes, goal and philosophy](docs/use/notes.md) · [Measurements](docs/use/measurements.md) · [AI assistants](docs/use/assistants.md)
+- **Run**: [Garmin, Withings, TrainingPeaks](docs/admin/sources.md) · [Sign-in](docs/admin/authentication.md) · [Settings](docs/admin/settings.md) · [Security and privacy](docs/admin/security.md) · [Backup and updates](docs/admin/backup.md)
 - **Develop**: [How it works](docs/develop/architecture.md) · [Data model](docs/develop/data-model.md) · [Working on the code](docs/develop/contributing.md)
 
 ## Good to know

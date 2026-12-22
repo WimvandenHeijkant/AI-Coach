@@ -8,6 +8,8 @@ import { loadHome, loadNight } from '../home.js';
 import { loadPeriod, recoveryPeriod, runningPeriod } from '../load.js';
 import { changePlan } from '../planChanges.js';
 import { moveBack } from '../garminMoves.js';
+import { listRoutes, plannedRoute, removeRoute, roadsOf, sendRoute } from '../maps/store.js';
+import { routingOn } from '../maps/brouter.js';
 import { loadPlan, today } from '../training.js';
 
 const FILES_DIR = process.env.FILES_DIR || '/data/files';
@@ -90,6 +92,18 @@ export function dataRouter() {
     const [day] = period({ from: req.params.day, to: req.params.day });
     res.json({ night: await loadNight(day) });
   });
+
+  // Routes: what the roads of an activity were like, and routes an assistant made. Pressing a button here is the user's own yes.
+  router.get('/activity/:source/:id/roads', async (req, res) => res.json(await roadsOf(req.params.source, req.params.id) ?? { status: 'off' }));
+  router.get('/routes', async (_req, res) => res.json({ on: routingOn(), routes: await listRoutes() }));
+  const routeId = (req) => { const id = Number(req.params.id); if (!Number.isSafeInteger(id) || id <= 0) throw Object.assign(new Error('Not found'), { status: 404, explain: true }); return id; };
+  router.get('/routes/:id', async (req, res) => {
+    const r = await plannedRoute(routeId(req), { withLine: true });
+    if (!r) return res.status(404).json({ error: 'Not found' });
+    res.json(r);
+  });
+  router.post('/routes/:id/garmin', async (req, res) => res.json(await sendRoute(routeId(req))));
+  router.post('/routes/:id/remove', async (req, res) => res.json(await removeRoute(routeId(req))));
 
   // Everything stored under one key: an activity id or a day.
   router.get('/activity/:source/:id', async (req, res) => {
