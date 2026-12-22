@@ -20,6 +20,9 @@ export async function trainingPeaksBetween(from, to) {
     .map((r) => ({ uid: r.key, day: r.payload.day ?? r.day, title: r.payload.title ?? null, description: r.payload.description?.trim() || null, sport: sportOf(r.payload.title) }));
 }
 
+// An activity that came to TrainingPeaks from the watch, without a plan: Garmin has it already.
+export const recordedOnly = (t) => /^Actual Time:/m.test(t.description ?? '') && !/^Planned Time:/m.test(t.description ?? '');
+
 // Lays the feed over the plan: a matching entry gets the description, the rest is given apart.
 export function withTrainingPeaks(entries, events) {
   const used = new Set();
@@ -30,5 +33,5 @@ export function withTrainingPeaks(entries, events) {
     used.add(match.uid);
     return match.description ? { ...e, trainingPeaks: { title: match.title, description: match.description } } : e;
   });
-  return { entries: out, onlyInTrainingPeaks: events.filter((t) => !used.has(t.uid)) };
+  return { entries: out, onlyInTrainingPeaks: events.filter((t) => !used.has(t.uid) && !recordedOnly(t)) };
 }
