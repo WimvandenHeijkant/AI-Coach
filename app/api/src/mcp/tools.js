@@ -83,6 +83,7 @@ const planEntry = (e) => tidy({
   plannedMinutes: minutes(e.plannedSeconds), donePercentOfPlannedTime: e.share == null ? null : Math.round(e.share * 100), plannedId: e.plannedId, workBlocks: e.work?.planned ? e.work : null, note: e.note, changedByUser: e.changed || null, addedByUser: (e.own && !e.coachWorkout) || null,
   replacedBy: e.replacedBy ?? null, madeByAiCoach: e.coachWorkout ?? (e.name?.startsWith('AI Coach: ') || null),
   trainingPeaksDescription: e.trainingPeaks?.description ?? null,
+  trainingPeaksCoachComments: e.trainingPeaks?.coachComments ?? null, trainingPeaksAthleteComments: e.trainingPeaks?.athleteComments ?? null,
   movedInGarmin: e.garminMove ? tidy({ from: e.garminMove.fromDay, to: e.garminMove.toDay, status: e.garminMove.status, problem: e.garminMove.problem }) : null,
   activities: e.activities.length ? e.activities.map((a) => tidy({ id: a.id, name: a.name, type: a.type, minutes: minutes(a.seconds),
     distanceKm: a.km ? round(a.km, 2) : null, averageHeartRateBpm: a.heartRate, trainingLoad: round(a.load, 0), countsAs: a.countsAs })) : null,
@@ -151,7 +152,7 @@ export const TOOLS = [
   },
   {
     name: 'get_training_plan', title: 'Planned versus done',
-    description: 'Every planned workout and every activity per day, matched. With the TrainingPeaks calendar connected, entries have the description and coach comments from TrainingPeaks, and onlyInTrainingPeaks lists what TrainingPeaks has that is not in the Garmin calendar, such as strength, rest days and notes (not counted as done or missed). Status: done, missed, planned (still to come), extra (training without a plan), skipped (on purpose; replacedBy names the workout made by AI Coach that took its place), other (planned, but not training), movement (everyday activity, not training) or unknown. With totals. At most 100 days; for longer periods use get_training_summary.',
+    description: 'Every planned workout and every activity per day, matched. With TrainingPeaks connected, entries have the description and the comments of coach and athlete from TrainingPeaks; before AI Coach kept the Garmin calendar, planned workouts come from the TrainingPeaks export (plannedId starting with tp-), and onlyInTrainingPeaks lists what TrainingPeaks has that is not in the Garmin calendar, such as strength, rest days and notes (not counted as done or missed). Status: done, missed, planned (still to come), extra (training without a plan), skipped (on purpose; replacedBy names the workout made by AI Coach that took its place), other (planned, but not training), movement (everyday activity, not training) or unknown. With totals. At most 100 days; for longer periods use get_training_summary.',
     input: range,
     async run(args) {
       checkRange(args, 100);

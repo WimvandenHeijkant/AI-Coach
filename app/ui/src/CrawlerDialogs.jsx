@@ -111,6 +111,43 @@ export function UrlDialog({ crawler, reload, onClose }) {
   );
 }
 
+// Files exported from the source, such as the history of TrainingPeaks. Read here, sent one at a time.
+export function ImportDialog({ crawler, reload, onClose }) {
+  const { source, manifest } = crawler;
+  const [files, setFiles] = useState([]), [done, setDone] = useState([]), [busy, setBusy] = useState(false), [error, setError] = useState(null);
+  const send = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setDone([]);
+    for (const file of files) {
+      try {
+        const r = await api(`crawlers/${source}/import`, { method: 'POST', body: { csv: await file.text() } });
+        setDone((d) => [...d, { name: file.name, ...r }]);
+      } catch (err) { setError(`${file.name}: ${err.message}`); break; }
+    }
+    setBusy(false);
+    reload();
+  };
+  return (
+    <Modal title={manifest.import.label} onClose={onClose}>
+      {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
+      <form onSubmit={send} className="space-y-4">
+        <Field label="Files" hint={manifest.import.hint}>
+          <input className={inputStyle} type="file" accept={manifest.import.accept} multiple disabled={busy} onChange={(e) => setFiles([...e.target.files])} />
+        </Field>
+        {done.length > 0 && (
+          <ul className="text-sm space-y-1">{done.map((d) => (
+            <li key={d.name}><span className="font-medium">{d.name}</span>: {d.rows} workouts{d.from && ` from ${d.from} to ${d.to}`}, {d.planned} planned, {d.comments} with a description or comments.</li>
+          ))}</ul>
+        )}
+        <Buttons><Button onClick={onClose}>{done.length ? 'Close' : 'Cancel'}</Button>
+          <Button type="submit" variant="primary" disabled={busy || !files.length}>{busy ? 'Importing…' : 'Import'}</Button></Buttons>
+      </form>
+    </Modal>
+  );
+}
+
 // A source with its own sign-in page. It needs an app of your own there, once.
 export function OAuthDialog({ crawler, reload, onClose }) {
   const { source, name, manifest, appPending } = crawler;

@@ -1,11 +1,35 @@
 {
   "type": "trainingpeaks",
   "displayName": "TrainingPeaks",
-  "login": { "type": "url", "label": "Calendar address",
-    "hint": "In TrainingPeaks: Settings, Account, Calendar, the Calendar Sync (webcal) address. Needs TrainingPeaks Premium. It is a secret: only this crawler keeps it." },
+  "login": {
+    "type": "url",
+    "label": "Calendar address",
+    "hint": "In TrainingPeaks: Settings, Account, Calendar, the Calendar Sync (webcal) address. Needs TrainingPeaks Premium. It is a secret: only this crawler keeps it."
+  },
   "groups": [
-    { "id": "calendar", "label": "Planned workouts", "required": true,
+    {
+      "id": "calendar",
+      "label": "Planned workouts",
+      "required": true,
       "description": "What TrainingPeaks has in your calendar, from 5 days back to 14 days ahead: workouts with their description and coach comments, also those that do not go to Garmin, such as strength, rest days and notes. Read only: nothing is changed in TrainingPeaks.",
-      "kinds": ["tp_event", "tp_calendar"] }
-  ]
+      "kinds": [
+        "tp_event",
+        "tp_calendar"
+      ]
+    },
+    {
+      "id": "history",
+      "label": "History, from the export",
+      "required": true,
+      "description": "Workouts from the Workout Summary export of TrainingPeaks, with their description and the comments of coach and athlete. Added with Import history.",
+      "kinds": [
+        "tp_workout"
+      ]
+    }
+  ],
+  "import": {
+    "label": "Import history",
+    "accept": ".csv,text/csv",
+    "hint": "The Workout Summary export of TrainingPeaks (CSV): Settings, Account, Export Data, Workout Summary. At most a year per file; choose several files at once. Importing one again changes nothing."
+  }
 }

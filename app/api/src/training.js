@@ -3,7 +3,7 @@ import * as db from './db/connection.js';
 import { MOST_DAYS, planChangesBetween } from './planChanges.js';
 import { pendingWorkouts } from './coachWorkouts.js';
 import { movesOf } from './garminMoves.js';
-import { trainingPeaksBetween, withTrainingPeaks } from './trainingPeaks.js';
+import { garminPlanFrom, historyPlan, trainingPeaksBetween, withTrainingPeaks } from './trainingPeaks.js';
 import { decoupling, matchPlan } from './planning.js';
 
 export const addDays = (day, n) => new Date(Date.parse(day) + n * 86400e3).toISOString().slice(0, 10);
@@ -23,7 +23,7 @@ const EASY_SHARE = 0.75;
 export async function loadPlan(from, to) {
   // Look further on both sides: a workout can be done before or after its planned day.
   const range = [addDays(from, -MOST_DAYS), addDays(to, MOST_DAYS)];
-  const [calendar, remembered, activities, limits, own] = await Promise.all([
+  const [calendar, remembered, activities, limits, own, peaks, planFrom] = await Promise.all([
     db.query(`SELECT DISTINCT ON (e->>'workoutScheduleId') ${PLANNED('e')}
               FROM "RawRecords" r, jsonb_array_elements(CASE WHEN jsonb_typeof(r.payload) = 'array' THEN r.payload ELSE '[]' END) e
               WHERE r.source = 'garmin' AND r.kind = 'scheduled_workouts' AND r.status = 'ok' AND e->>'calendarDate' BETWEEN $1 AND $2
@@ -47,14 +47,17 @@ export async function loadPlan(from, to) {
                         (SELECT min(e->>'calendarDate') FROM "RawRecords" r, jsonb_array_elements(CASE WHEN jsonb_typeof(r.payload) = 'array' THEN r.payload ELSE '[]' END) e
                          WHERE r.source = 'garmin' AND r.kind = 'scheduled_workouts' AND r.status = 'ok') AS "calendarFrom"`),
     planChangesBetween(range),
+    trainingPeaksBetween(...range),
+    garminPlanFrom(),
   ]);
   const coach = await pendingWorkouts(range, [...calendar.rows, ...remembered.rows]);
-  const entries = matchPlan({ calendar: calendar.rows, remembered: remembered.rows, activities: activities.rows, ...own, items: [...own.items, ...coach],
+  const entries = matchPlan({ calendar: calendar.rows, remembered: remembered.rows, activities: activities.rows, ...own, items: [...own.items, ...coach], history: historyPlan(peaks, planFrom),
     today: today(), syncedFrom: limits.syncedFrom });
   const shown = entries.filter((e) => e.day >= from && e.day <= to);
   // moved in Garmin from here: also after Garmin's calendar has the new day
-  const [moves, peaks] = await Promise.all([movesOf([...new Set(shown.map((e) => e.plannedId).filter(Boolean))]), trainingPeaksBetween(from, to)]);
-  const { entries: plan, onlyInTrainingPeaks } = withTrainingPeaks(shown.map((e) => (moves.has(e.plannedId) ? { ...e, garminMove: moves.get(e.plannedId) } : e)), peaks);
+  const moves = await movesOf([...new Set(shown.map((e) => e.plannedId).filter((id) => /^\d+$/.test(id ?? '')))]);
+  const { entries: plan, onlyInTrainingPeaks } = withTrainingPeaks(shown.map((e) => (moves.has(e.plannedId) ? { ...e, garminMove: moves.get(e.plannedId) } : e)),
+    peaks.filter((t) => t.day >= from && t.day <= to));
   return { ...limits, today: today(), from, to, entries: plan, onlyInTrainingPeaks };
 }
 

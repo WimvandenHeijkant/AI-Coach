@@ -5,6 +5,7 @@
 import { classify } from './classify.js';
 import { execution } from './execution.js';
 import { sportGroup } from './sports.js';
+import { alike as sameName } from './trainingPeaks.js';
 
 // The planned time of a workout from its steps, or null when a step has no set time.
 // A repeat step says: do everything from step `durationValue` on, `targetValue` times in total.
@@ -29,9 +30,10 @@ export function plannedSeconds(steps) {
 // remembered: the same, for every planned workout ever seen there
 // activities: [{ id, day, type, seconds, workoutId, and what classify needs, workout: { name, steps } | null, ... }]
 // items:      [{ id, day, name, sport, seconds, training, note, coach? }] planned here and not on the calendar (yet); coach: status of a workout made for Garmin
+// history:    [{ id, day, name, sport, seconds, trainingPeaks }] planned in TrainingPeaks, from its export, for days before Garmin's calendar was kept
 // changes:    [{ plannedId, fromDay, day, outcome, note, replacedBy? }]
 // syncedFrom: first day whose activities are in; before it nothing can be called missed
-export function matchPlan({ calendar: onGarmin, remembered: seen, items = [], changes = [], activities: recorded, today, syncedFrom }) {
+export function matchPlan({ calendar: onGarmin, remembered: seen, items = [], history = [], changes = [], activities: recorded, today, syncedFrom }) {
   const changeOf = new Map(changes.map((c) => [c.plannedId, c]));
   const change = (p) => {
     const c = changeOf.get(String(p.id));
@@ -40,8 +42,11 @@ export function matchPlan({ calendar: onGarmin, remembered: seen, items = [], ch
     return { ...p, plannedDay: p.day, day: c.day ?? p.day, outcome: c.outcome, note: c.note ?? p.note, changed: true, replacedBy: c.replacedBy ?? null };
   };
   const calendar = onGarmin.map(change), remembered = seen.map(change), added = items.map((i) => change({ ...i, own: true }));
+  // Garmin's own copy wins: the same workout from TrainingPeaks is left out.
+  const garmin = [...calendar, ...remembered];
+  const peaks = history.filter((h) => !garmin.some((g) => g.plannedDay === h.day && sameName(g.name, h.name))).map((h) => change({ ...h, peaks: true }));
   const about = (p) => ({ plannedId: p ? String(p.id) : null, note: p?.note ?? null, changed: p?.changed ?? false, own: p?.own ?? false,
-    ...(p?.replacedBy && { replacedBy: p.replacedBy }), ...(p?.coach && { coachWorkout: p.coach }) });
+    ...(p?.replacedBy && { replacedBy: p.replacedBy }), ...(p?.coach && { coachWorkout: p.coach }), ...(p?.trainingPeaks && { trainingPeaks: p.trainingPeaks }) });
   const activities = recorded.map((a) => ({ ...a, countsAs: classify(a) }));
   const isTraining = (a) => a.countsAs.as === 'training';
   const entries = [], used = new Set();
@@ -67,7 +72,7 @@ export function matchPlan({ calendar: onGarmin, remembered: seen, items = [], ch
   const done = new Set(activities.filter(isTraining).map((a) => a.workoutId).filter((id) => id != null).map(String));
 
   // 2. Other planned workouts: done if there was training in the same sport that day.
-  const rest = [...calendar, ...added, ...remembered.filter((p) => !onCalendar.has(String(p.id)))];
+  const rest = [...calendar, ...added, ...peaks, ...remembered.filter((p) => !onCalendar.has(String(p.id)))];
   for (const p of rest) {
     if (p.training === false) {
       entries.push({ status: p.outcome === 'skipped' ? 'skipped' : 'other', day: p.day, plannedDay: p.plannedDay, name: p.name, sport: p.sport, plannedSeconds: p.seconds ?? null, activities: [], ...about(p) });
@@ -79,7 +84,7 @@ export function matchPlan({ calendar: onGarmin, remembered: seen, items = [], ch
       .filter((a) => !used.has(a.id) && isTraining(a) && a.day === p.day && sportGroup(a.type) === sport)
       .sort((a, b) => Math.abs(a.seconds - (p.seconds ?? 0)) - Math.abs(b.seconds - (p.seconds ?? 0)))[0];
     // Gone from the calendar without an activity: moved or cancelled, so no longer planned.
-    if (!match && !p.own && p.outcome !== 'done' && !onCalendar.has(String(p.id))) continue;
+    if (!match && !p.own && !p.peaks && p.outcome !== 'done' && !onCalendar.has(String(p.id))) continue;
     if (match) used.add(match.id);
     const open = p.day >= today ? 'planned' : syncedFrom && p.day >= syncedFrom ? 'missed' : 'unknown';
     entries.push({ ...about(p), status: match ? 'done' : p.outcome ?? open, day: p.day, plannedDay: p.plannedDay, name: p.name, sport,

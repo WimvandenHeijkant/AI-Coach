@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api, useApi } from './api.js';
-import { ConnectDialog, OAuthDialog, SettingsDialog, UrlDialog } from './CrawlerDialogs.jsx';
+import { ConnectDialog, ImportDialog, OAuthDialog, SettingsDialog, UrlDialog } from './CrawlerDialogs.jsx';
 import { day, duration, moment, number, words } from './format.js';
 import { Badge, Button, Card, Notice, Table } from './ui.jsx';
 
@@ -74,6 +74,7 @@ function Crawler({ crawler, reload }) {
             {running
               ? <Button variant="danger" onClick={() => act('stop')} disabled={lastRun.stopRequested}>{lastRun.stopRequested ? 'Stopping…' : 'Stop'}</Button>
               : connected && <Button onClick={() => act('run')} disabled={crawler.runRequested}>{crawler.runRequested ? 'Starting…' : 'Run now'}</Button>}
+            {crawler.manifest.import && <Button onClick={() => setDialog('import')}>{crawler.manifest.import.label}</Button>}
             <Button onClick={() => setDialog('settings')}>Settings</Button>
             {connected && <Button variant="danger" onClick={disconnect} disabled={running}>Disconnect</Button>}
           </div>
@@ -90,6 +91,7 @@ function Crawler({ crawler, reload }) {
       {details.data && <Coverage crawler={crawler} details={details.data} />}
       {details.data && <Runs runs={details.data.runs} />}
       {dialog === 'connect' && <Connect crawler={crawler} reload={reload} onClose={close} />}
+      {dialog === 'import' && <ImportDialog crawler={crawler} reload={() => { reload(); details.reload?.(); }} onClose={close} />}
       {dialog === 'settings' && <SettingsDialog crawler={crawler} reload={reload} onClose={close} />}
     </section>
   );

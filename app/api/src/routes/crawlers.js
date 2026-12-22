@@ -4,6 +4,7 @@ import * as db from '../db/connection.js';
 import { validateConfig } from '../crawlers/config.js';
 import { authorizeUrl } from '../crawlers/oauth.js';
 import { appPending, clearLogin, offerApp, loginState, requestLogin, submitCode } from '../crawlers/logins.js';
+import { importExport } from '../trainingPeaks.js';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
@@ -18,6 +19,12 @@ const running = (source) =>
 
 export function crawlersRouter(baseUrl) {
   const router = Router();
+  // The history of TrainingPeaks: its Workout Summary export, one CSV at a time.
+  router.post('/trainingpeaks/import', express.json({ limit: '20mb' }), async (req, res) => {
+    const csv = req.body?.csv;
+    if (typeof csv !== 'string' || !csv.trim()) throw fail(400, 'Choose a CSV file.');
+    res.json(await importExport(csv));
+  });
   router.use(express.json());
 
   router.get('/', async (_req, res) => {

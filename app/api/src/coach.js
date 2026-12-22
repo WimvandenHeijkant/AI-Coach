@@ -61,7 +61,7 @@ export async function material(kind, about, settings) {
   ]);
   const ahead = planned.entries.filter((e) => e.plannedId && e.status === 'planned' && (kind === 'before' ? e.plannedId === about : e.day === day));
   const workouts = await Promise.all(ahead.map(async (e) => ({ day: e.day, name: e.name, sport: e.sport, plannedMinutes: e.plannedSeconds && Math.round(e.plannedSeconds / 60), note: e.note,
-    ...(e.trainingPeaks && { descriptionFromTrainingPeaks: e.trainingPeaks.description }), steps: await stepsAhead(e.plannedId) })));
+    ...(e.trainingPeaks && { descriptionFromTrainingPeaks: e.trainingPeaks.description, coachCommentsInTrainingPeaks: e.trainingPeaks.coachComments }), steps: await stepsAhead(e.plannedId) })));
   if (kind === 'before' && !workouts.length) throw refuse('This workout is not in the plan any more.', 404);
   const { todayValues: _today, trainingGuide: _guide, recentNotes, ...rest } = overview;
   return {

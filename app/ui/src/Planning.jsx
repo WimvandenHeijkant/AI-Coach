@@ -207,7 +207,7 @@ function Entry({ entry: e, onOpen, onChanged }) {
           <div className="font-medium break-words">{e.name}</div>
           {e.coachWorkout && e.coachWorkout !== 'scheduled' && <div className={e.coachWorkout === 'failed' ? 'text-danger' : 'text-text-muted'}>{e.coachWorkout === 'failed' ? 'Not in Garmin' : 'On its way to Garmin'}</div>}
           <div className="tabular-nums">{duration(e.plannedSeconds)}{e.plannedDay && e.plannedDay !== e.day && ` · planned for ${shortWeekday(e.plannedDay)} ${dayMonth(e.plannedDay)}`}</div>
-          {e.trainingPeaks && <Described text={e.trainingPeaks.description} />}
+          {e.trainingPeaks && <Described tp={e.trainingPeaks} />}
         </div>
       )}
       {e.activities.map((a) => (
@@ -227,16 +227,22 @@ function Entry({ entry: e, onOpen, onChanged }) {
   );
 }
 
-// What TrainingPeaks says about a workout: its description and the coach's comments.
-function Described({ text }) {
+// What TrainingPeaks says about a workout: its description, and the comments of coach and athlete.
+function Described({ tp }) {
   const [open, setOpen] = useState(false);
+  const said = (label, list) => list?.map((c, i) => <p key={`${label}${i}`} className="whitespace-pre-line break-words mt-1"><span className="font-medium">{label}{c.day ? `, ${shortDay(c.day)}` : ''}:</span> {c.text}</p>);
+  if (!tp.description && !tp.coachComments?.length && !tp.athleteComments?.length) return null;
   return (
     <div className="mt-1 text-text-muted">
       <button type="button" onClick={() => setOpen(!open)} className="text-primary dark:text-info hover:underline">{open ? 'Hide' : 'From TrainingPeaks'}</button>
-      {open && <p className="whitespace-pre-line break-words mt-1">{text}</p>}
+      {open && <>
+        {tp.description && <p className="whitespace-pre-line break-words mt-1">{tp.description}</p>}
+        {said('Coach', tp.coachComments)}{said('You', tp.athleteComments)}
+      </>}
     </div>
   );
 }
+const shortDay = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
 // In TrainingPeaks, not in Garmin's calendar: shown, but not counted as done or missed.
 function OnlyInTrainingPeaks({ event: t }) {
@@ -244,7 +250,7 @@ function OnlyInTrainingPeaks({ event: t }) {
     <div className="mt-2 rounded border border-dashed border-border p-2 text-xs">
       <div className="text-text-muted">TrainingPeaks only{t.sport ? ` · ${words(t.sport)}` : ''}</div>
       <div className="font-medium break-words">{t.title ?? 'Untitled'}</div>
-      {t.description && <Described text={t.description} />}
+      <Described tp={t} />
     </div>
   );
 }
