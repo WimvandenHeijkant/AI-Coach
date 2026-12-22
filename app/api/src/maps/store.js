@@ -8,7 +8,7 @@ import { PREFIX } from '../coachWorkouts.js';
 import { NoMap, Unreachable, PROFILES, matchTrack, route, routingOn } from './brouter.js';
 import { allEvents, bearing, blocksOf, clearStretches, describeStretch, direction, fitWorkout, metres, sample, sections } from './analyze.js';
 
-export const VERSION = 1;
+export const VERSION = 2;
 const LEAST = { running: 600, walking: 600, cycling: 1000 };   // the shortest clear stretch worth keeping
 const SECTION = { running: 500, walking: 500, cycling: 1000 };   // and the shortest section
 const ROUTE_SPORTS = /cycl|bik|ride|run|walk|hik/, INDOOR = /indoor|virtual|treadmill|trainer|track_cycling/;

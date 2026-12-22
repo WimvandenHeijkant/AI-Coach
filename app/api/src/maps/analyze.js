@@ -44,7 +44,7 @@ export function roadOf(tags) {
   const paved = surface ? !UNPAVED.test(surface) : kind === 'track' ? tags.tracktype === 'grade1' : kind === 'path' ? null : true;
   // OpenStreetMap seldom says it outright; streets, low limits and lamps say it too
   const limit = Number.parseInt(tags.maxspeed, 10);
-  const builtUp = Number(tags.estimated_town_class ?? 0) >= 3 || /^(residential|living_street|pedestrian)$/.test(tags.highway) || (limit > 0 && limit <= 50) || tags.lit === 'yes';
+  const builtUp = Number(tags.estimated_town_class ?? 0) >= 3 || /^(residential|living_street|pedestrian)$/.test(tags.highway) || (limit > 0 && limit <= 50);
   return { kind, paved, builtUp, traffic: Number(tags.estimated_traffic_class ?? 0),
     cycleLane: /lane|track/.test(tags.cycleway ?? tags['cycleway:right'] ?? tags['cycleway:both'] ?? ''), maxspeed: Number.parseInt(tags.maxspeed, 10) || null,
     roundabout: tags.junction === 'roundabout' };
