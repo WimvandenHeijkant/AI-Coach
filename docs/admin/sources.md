@@ -7,6 +7,9 @@ Each source has a crawler: a small program that fetches data on a schedule. You 
 **Connect** asks for your e-mail and password, and a code if Garmin wants one. The password is used once. What remains is a session, in the `garmin_tokens` volume.
 
 - Recent days are fetched first, then the history, newest first. This takes hours: requests are spaced out on purpose.
+- A full run every few hours skips what it fetched less than 3 hours ago and has not changed since. In between, a **quick sync** fetches only today and
+  yesterday, the newest activities and the plan, every 15 minutes. Choose the interval, or turn it off, under **Crawlers → Garmin → In between**.
+- **Look again** on the dashboard and **Ask now** first wait for a quick sync, at most 90 seconds, so the coach sees the workout you just finished.
 - If Garmin says there were too many requests, the crawler stops and tries again an hour later.
 - Garmin removes a planned workout once it is done. AI Coach remembers it, so planned and done can be compared, but only from the day you started.
 - Not fetched: golf and menstrual cycle data.
@@ -37,3 +40,15 @@ TrainingPeaks is not possible this way.
   Made a new one in TrainingPeaks? Then paste it again.
 - The feed has about 5 days back and 2 weeks ahead, and TrainingPeaks updates it with some delay, sometimes hours.
 - A workout is matched with the one in Garmin by its day and name. What TrainingPeaks has and Garmin not shows as **TrainingPeaks only**, and is not counted as done or missed.
+
+### Your history from TrainingPeaks
+
+The feed only goes 5 days back. For older workouts, with their descriptions and the comments of you and your coach, import an export once:
+
+1. In TrainingPeaks, go to **Settings → Export Data** and download the **Workout Summary** as CSV. It gives at most a year per file: download each year.
+2. Go to **Crawlers → TrainingPeaks → Import history** and choose the files. You can choose several at once, and importing a file again does no harm.
+
+- Planned workouts from before AI Coach knew your Garmin calendar become part of the plan, so planned and done can be compared for those years too.
+  From that day on, the plan from Garmin counts, and the export only adds descriptions and comments.
+- Comments are kept without the names of who wrote them: only whether it was you or your coach.
+- Check the dates inside the files: the name of the file does not always match what is in it.

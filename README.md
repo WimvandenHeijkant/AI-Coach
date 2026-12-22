@@ -2,7 +2,7 @@
 
 > Your own copy of your training and health data, with a coach that reads it.
 
-AI Coach copies everything from Garmin Connect (weight from Withings, descriptions from the TrainingPeaks calendar) to a database of your own. It shows what matters
+AI Coach copies everything from Garmin Connect (weight from Withings, descriptions and comments from TrainingPeaks) to a database of your own. It shows what matters
 today, compares what was planned with what you did, and writes a short piece of advice each day. ChatGPT and Claude can read
 the same data through an MCP server, so you can simply ask about your training.
 
@@ -43,7 +43,7 @@ Open <http://localhost:3001> and go to **Crawlers → Garmin Connect → Connect
 | | |
 |---|---|
 | **[Dashboard](docs/use/dashboard.md)** | Load, recovery, sleep and plan at a glance, with a page behind every card |
-| **[Planned and done](docs/use/planning.md)** | How much of each workout you did, and whether the intervals were as planned |
+| **[Planned and done](docs/use/planning.md)** | How much of each workout you did, and whether the intervals were as planned, also for the years in your TrainingPeaks export |
 | **[The coach](docs/use/coach.md)** | A short message by Claude in the morning, before a workout and after it |
 | **[AI assistants](docs/use/assistants.md)** | Ask ChatGPT or Claude about your training, let them save your notes, and make a workout that goes to your watch |
 | **[Routes](docs/use/routes.md)** | The roads of each ride and run from OpenStreetMap, and a route that fits a workout, to your watch |
