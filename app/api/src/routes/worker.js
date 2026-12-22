@@ -44,6 +44,15 @@ export function workerRouter() {
          AND ("runRequested" OR ((config->>'scheduled')::boolean AND "nextRunAt" <= now()))
        RETURNING config`, [source]);
     if (due) return res.json({ command: 'run', config: due.config });
+    // Between the full runs: a quick one, when asked for or every so many minutes.
+    const quick = await db.queryOne(
+      `UPDATE "Crawlers" SET "quickRequested" = false,
+         "nextQuickAt" = now() + make_interval(mins => GREATEST(COALESCE((config->>'quickMinutes')::int, (manifest->'quick'->>'defaultMinutes')::int, 0), 5))
+       WHERE source = $1 AND connection = 'connected' AND manifest ? 'quick'
+         AND ("quickRequested" OR ((config->>'scheduled')::boolean AND COALESCE((config->>'quickMinutes')::int, (manifest->'quick'->>'defaultMinutes')::int, 0) > 0
+              AND COALESCE("nextQuickAt", now()) <= now()))
+       RETURNING config`, [source]);
+    if (quick) return res.json({ command: 'run', quick: true, config: quick.config });
     const row = await db.queryOne('SELECT connection FROM "Crawlers" WHERE source = $1', [source]);
     res.json({ command: row?.connection === 'disconnected' ? 'forget' : null });
   });

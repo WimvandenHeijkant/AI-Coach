@@ -39,8 +39,8 @@ class Api:
         self._call("POST", "/ingest/files", params=params, data=data,
                    headers={"Content-Type": "application/octet-stream"})
 
-    def start_run(self):
-        return self._call("POST", "/ingest/runs", json={"source": SOURCE})["id"]
+    def start_run(self, quick=False):
+        return self._call("POST", "/ingest/runs", json={"source": SOURCE, **({"quick": True} if quick else {})})["id"]
 
     def update_run(self, run_id, **fields):
         return self._call("PATCH", f"/ingest/runs/{run_id}", json=fields)

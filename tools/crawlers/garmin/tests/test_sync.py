@@ -11,7 +11,7 @@ import fakes  # noqa: E402
 from fakes import TODAY, FakeGarmin, MemoryApi  # noqa: E402
 from garmin_crawler import kinds, payload  # noqa: E402
 from garmin_crawler.fetch import Fetcher  # noqa: E402
-from garmin_crawler.sync import Sync  # noqa: E402
+from garmin_crawler.sync import MARKER, Sync  # noqa: E402
 from garmin_crawler.worker import MANIFEST, login_problem, switched_off  # noqa: E402
 
 
@@ -224,6 +224,7 @@ def test_helpers():
 def test_every_kind_is_in_exactly_one_group():
     listed = [k for g in MANIFEST["groups"] for k in g["kinds"]]
     known = [*kinds.SNAPSHOTS, *kinds.RANGES, *kinds.DAILY, *kinds.ACTIVITY_DETAILS, kinds.ACTIVITY, kinds.ACTIVITY_FILE, kinds.PLANNED_WORKOUT]
+    assert set(kinds.QUICK_DAILY) <= set(kinds.DAILY) and set(kinds.QUICK_RANGES) <= set(kinds.RANGES)
     assert sorted(listed) == sorted(known)
 
 
@@ -273,3 +274,28 @@ def test_planned_workouts_are_kept_after_garmin_removes_them():
         run(g, api, max_hours=0)
     assert not any(r["payload"] for k, r in api.rows.items() if k[0] == "scheduled_workouts")
     assert api.rows[("planned_workout", "7")]["day"] == "2026-12-18"
+
+
+def test_a_quick_run_fetches_today_what_is_new_and_the_plan():
+    g, api = FakeGarmin(), MemoryApi()
+    run(g, api)
+    g.calls.clear()
+    assert run(g, api, quick=True)[0] == "completed"
+    days = {c[1][0] for c in g.calls if c[0] == "get_user_summary"}
+    assert days == {TODAY.isoformat(), (TODAY - timedelta(days=1)).isoformat()}
+    assert g.count("get_sleep_data") == 2 and g.count("get_all_day_stress") == 0 and g.count("get_user_profile") == 0
+    assert g.count("get_activities") == 1 and g.count("get_activity") == 0   # nothing new
+    assert len(g.calls) < 25 and api.runs[-1]["quick"] is True
+
+
+def test_a_full_run_skips_what_it_fetched_a_moment_ago():
+    g, api = FakeGarmin(activities=150), MemoryApi()
+    run(g, api)
+    g.calls.clear()
+    run(g, api)
+    assert g.count("get_sleep_data") == 0 and g.count("get_user_summary") == 0
+    assert g.count("get_activities") == 1   # the whole list was gone through today
+    api.rows[(MARKER, "activities")]["fetchedAt"] = datetime(2020, 1, 1, tzinfo=timezone.utc).isoformat()
+    g.calls.clear()
+    run(g, api)
+    assert g.count("get_activities") == 2

@@ -75,7 +75,7 @@ export function ingestRouter() {
     await db.query(
       `UPDATE "SyncRuns" SET status = 'interrupted', "finishedAt" = now()
        WHERE source = $1 AND status = 'running'`, [req.body?.source]);
-    res.json(await db.queryOne('INSERT INTO "SyncRuns" (source) VALUES ($1) RETURNING id', [req.body?.source]));
+    res.json(await db.queryOne('INSERT INTO "SyncRuns" (source, quick) VALUES ($1, $2) RETURNING id', [req.body?.source, req.body?.quick === true]));
   });
 
   router.patch('/runs/:id', express.json(), async (req, res) => {
@@ -85,15 +85,28 @@ export function ingestRouter() {
       `UPDATE "SyncRuns" SET status = COALESCE($2, status), phase = COALESCE($3, phase),
          stats = COALESCE($4::jsonb, stats), message = COALESCE($5, message), "updatedAt" = now(),
          "finishedAt" = CASE WHEN $2::text IS NULL THEN "finishedAt" ELSE now() END
-       WHERE id = $1 RETURNING source, "stopRequested"`,
+       WHERE id = $1 RETURNING source, "stopRequested", quick`,
       [req.params.id, status, phase, stats && JSON.stringify(stats), message]);
     if (!run) return res.status(404).json({ error: 'Unknown run' });
     // An expired session is still tried at the normal interval: a network
     // problem can look the same. Other failures are retried after an hour.
+    if (run.quick) {
+      // A quick run leaves the full ones as planned, unless Garmin asks for a break.
+      await db.query(
+        `UPDATE "Crawlers" c SET "lastSeenAt" = now(),
+           connection = CASE WHEN $2::text = 'auth_required' THEN 'expired' ELSE c.connection END,
+           "nextRunAt" = CASE WHEN $2::text = 'rate_limited' THEN GREATEST(c."nextRunAt", now() + interval '1 hour') ELSE c."nextRunAt" END,
+           "nextQuickAt" = CASE WHEN $2::text IN ('failed', 'rate_limited') THEN now() + interval '1 hour' ELSE c."nextQuickAt" END
+         WHERE source = $1`, [run.source, status]);
+      if (status) await db.query(`DELETE FROM "SyncRuns" WHERE source = $1 AND quick AND "startedAt" < now() - interval '2 days'`, [run.source]);
+      if (status === 'completed') checkCoach().catch((e) => console.error('The coach failed:', e.message));
+      return res.json({ stopRequested: run.stopRequested, chores: false });
+    }
     await db.query(
       `UPDATE "Crawlers" c SET "lastSeenAt" = now(),
          connection = CASE WHEN $2::text = 'auth_required' THEN 'expired'
                            WHEN $2::text = 'completed' THEN 'connected' ELSE c.connection END,
+         "nextQuickAt" = CASE WHEN $2::text IN ('failed', 'rate_limited') THEN now() + interval '1 hour' ELSE c."nextQuickAt" END,
          "nextRunAt" = CASE WHEN $2::text IS NULL THEN c."nextRunAt"
                             WHEN $2::text IN ('failed', 'rate_limited') THEN now() + interval '1 hour'
                             WHEN $2::text = 'completed' THEN GREATEST(now() + interval '1 minute',

@@ -104,11 +104,30 @@ const writtenToday = async () => (await db.queryOne(`SELECT count(*)::int AS n F
 let working = null;   // { kind, about }: one at a time
 let failed = null;    // { message, at }
 
-async function write(kind, about) {
+// Asks the Garmin crawler for a quick sync and waits for it, at most a minute and a half. Not during a full sync: that one
+// starts with the recent days itself.
+async function freshGarmin() {
+  const asked = await db.queryOne(`UPDATE "Crawlers" SET "quickRequested" = true
+    WHERE source = 'garmin' AND connection = 'connected' AND manifest ? 'quick' AND "lastSeenAt" > now() - interval '2 minutes'
+      AND NOT EXISTS (SELECT 1 FROM "SyncRuns" WHERE source = 'garmin' AND status = 'running')
+    RETURNING now() AS at`);
+  if (!asked) return;
+  for (const until = Date.now() + 90_000; Date.now() < until;) {
+    await new Promise((resolve) => { setTimeout(resolve, 2000); });
+    const run = await db.queryOne(`SELECT status FROM "SyncRuns" WHERE source = 'garmin' AND quick AND "startedAt" >= $1 ORDER BY id DESC LIMIT 1`, [asked.at]);
+    if (run && run.status !== 'running') return;
+  }
+}
+
+async function write(kind, about, { fresh = false } = {}) {
   if (working) throw refuse('The coach is already writing.', 409);
-  working = { kind, about };
+  working = { kind, about, step: fresh ? 'garmin' : 'writing' };
   try {
     if (await writtenToday() >= MOST_PER_DAY) throw refuse(`That were ${MOST_PER_DAY} messages today. Tomorrow there is more.`, 429);
+    if (fresh) {
+      await freshGarmin().catch((e) => console.error('No quick sync:', e.message));
+      working = { kind, about, step: 'writing' };
+    }
     const settings = await settingsNow(), [data, guide] = await Promise.all([material(kind, about, settings), currentGuide()]);
     const guideText = guide.text && `<training_guide>\n${guide.text}\n</training_guide>\n\n`;
     const { data: m, model, inputTokens, outputTokens } = await ask({ system: SYSTEM(settings.language), schema: answer(kind), content: `${TASKS[kind]}\n\n${guideText}<data>\n${JSON.stringify(data)}\n</data>` });
@@ -129,7 +148,7 @@ export function askCoach(body) {
   const { data, error } = request.safeParse(body);
   if (error) throw refuse(error.issues[0].message);
   if (working) throw refuse('The coach is already writing.', 409);
-  write(data.kind, data.about).catch(() => {});
+  write(data.kind, data.about, { fresh: true }).catch(() => {});
 }
 
 // ── by itself ────────────────────────────────────────────────────────────

@@ -49,7 +49,7 @@ class Worker:
         if command == "login":
             self.login(order["email"], order["password"])
         elif command == "run":
-            self.run(order["config"])
+            self.run(order["config"], quick=order.get("quick") is True)
         elif command in ("add_workout", "remove_workout", "move_workout", "add_course", "remove_course"):
             client = self.open_session()
             if client is None:
@@ -99,19 +99,19 @@ class Worker:
         return client
 
     # ── sync ─────────────────────────────────────────────────────────────
-    def run(self, config):
+    def run(self, config, quick=False):
         client = self.make_client()
         try:
             client.login(tokenstore=str(self.tokens))
         except Exception as e:
             expired = isinstance(e, GarminConnectAuthenticationError)
             self.log(f"Could not open the Garmin session: {type(e).__name__}")
-            self.api.update_run(self.api.start_run(), status="auth_required" if expired else "failed",
+            self.api.update_run(self.api.start_run(quick=quick), status="auth_required" if expired else "failed",
                                 message="Garmin did not accept the saved session" if expired else "Garmin could not be reached")
             return
         since = config.get("historyFrom")
         fetch = Fetcher(client, float(os.environ.get("REQUEST_INTERVAL_SECONDS", "1.0")), log=self.log)
-        sync = Sync(self.api, fetch, log=self.log, max_hours=config["intervalHours"],
+        sync = Sync(self.api, fetch, log=self.log, max_hours=0.25 if quick else config["intervalHours"], quick=quick,
                     off=switched_off(config["disabledGroups"]),
                     history_from=date.fromisoformat(since) if since else None,
                     chores=lambda: self.chores_during_sync(client))

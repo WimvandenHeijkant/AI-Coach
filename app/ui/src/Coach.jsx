@@ -99,7 +99,7 @@ function Message({ message: m, small }) {
     </div>
   );
 }
-const Writing = () => <p role="status" className="text-sm text-text-muted animate-pulse">The coach is looking at your data. This takes a moment.</p>;
+const Writing = ({ step }) => <p role="status" className="text-sm text-text-muted animate-pulse">{step === 'garmin' ? 'Getting the latest from Garmin first…' : 'The coach is looking at your data. This takes a moment.'}</p>;
 const Frame = ({ children }) => <Card className="p-4 sm:p-5 flex gap-4"><Icon name="coach" color="var(--ia-brand)" className="w-7 h-7 shrink-0" /><div className="min-w-0 flex-1 space-y-4">{children}</div></Card>;
 
 export function CoachCard() {
@@ -113,7 +113,7 @@ export function CoachCard() {
   return (
     <Frame>
       {problem && !data.working && <Notice tone="warning">{problem}</Notice>}
-      {data.working && <Writing />}
+      {data.working && <Writing step={data.working.step} />}
       {latest && <Message message={latest} />}
       {!latest && !data.working && <p className="text-sm text-text-muted">{data.waiting ? 'Your message for today comes once HRV and sleep score of last night are in.' : 'No message yet today.'}</p>}
       {earlier.length > 0 && <details className="text-sm"><summary className="cursor-pointer text-text-muted">Earlier today ({earlier.length})</summary><div className="mt-3 space-y-4">{earlier.map((m) => <Message key={m.id} message={m} small />)}</div></details>}
@@ -136,7 +136,7 @@ export function CoachAbout({ id }) {
   return (
     <Frame>
       {data.problem && !busy && <Notice tone="warning">{data.problem}</Notice>}
-      {mine ? <Writing /> : message && <Message message={message} />}
+      {mine ? <Writing step={busy?.step} /> : message && <Message message={message} />}
       <Button disabled={Boolean(busy)} onClick={() => ask('after', id)}>{message ? 'Look again' : 'What does the coach think?'}</Button>
     </Frame>
   );

@@ -20,7 +20,7 @@ export const Badge = ({ tone = 'neutral', children }) => (
 
 const NOTICES = {
   danger: 'bg-danger/10 border-danger/30 text-danger', warning: 'bg-warning/10 border-warning/30 text-warning',
-  info: 'bg-info/10 border-info/30 text-info',
+  info: 'bg-info/10 border-info/30 text-info', success: 'bg-success/10 border-success/30 text-success',
 };
 export const Notice = ({ tone = 'info', children, className = '' }) => (
   <div role={tone === 'danger' ? 'alert' : 'status'} className={`p-3 border rounded-lg text-sm ${NOTICES[tone]} ${className}`}>{children}</div>

@@ -1,6 +1,7 @@
 {
   "type": "garmin",
   "displayName": "Garmin Connect",
+  "quick": { "defaultMinutes": 15 },
   "groups": [
     { "id": "base", "label": "Daily summary", "required": true,
       "description": "Steps, resting heart rate and calories. Always on: it shows which days have data.",

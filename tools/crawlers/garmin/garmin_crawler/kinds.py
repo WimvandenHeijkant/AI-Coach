@@ -102,6 +102,9 @@ DAILY = {
 # The part of a day that matters most: sleep, recovery and resting heart rate.
 # The last year of these comes before all other history.
 DAY_ESSENTIALS = (DAY_SUMMARY, "sleep", "hrv")
+# A quick run, between the full ones: what changes during the day and shows on the dashboard.
+QUICK_DAILY = (DAY_SUMMARY, "sleep", "hrv", "training_status", "intensity_minutes")
+QUICK_RANGES = ("training_readiness", "training_load")
 
 # Fetched per activity, next to the original file. ACTIVITY itself is the entry
 # from the activity list and is stored last: it marks the activity as complete.

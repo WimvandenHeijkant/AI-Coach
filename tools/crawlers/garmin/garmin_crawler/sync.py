@@ -12,6 +12,9 @@ from .payload import (activity_fingerprint, clean, fingerprint, is_empty, unpack
 
 SETTLE = timedelta(days=3)      # watches sync late: a period may change until 3 days after it ends
 RECENT_DAYS = 7                 # handled first, so today's data never waits for old history
+REFRESH = timedelta(hours=3)    # what may still change is fetched again in a full run when older than this
+FULL_LIST = timedelta(days=1)   # the whole activity list is gone through once a day; else up to what is known
+QUICK_DAYS = 2                  # a quick run: today and yesterday
 BLOCK = 28
 FIRST_DAY = date(2006, 1, 1)
 MAX_ATTEMPTS = 5                # give up on an item after this many failed runs
@@ -19,6 +22,9 @@ KIND_ERROR_LIMIT = 5            # failures in a row before a kind is skipped for
 OUTAGE_LIMIT = 10               # failures in a row, over all kinds, that mean Garmin is down
 EMPTY_BLOCKS_STOP = 13          # a year without steps, before the first activity: nothing older
 EMPTY_DAYS_STOP = 180           # days worn without e.g. HRV: the watch did not measure it yet
+
+
+MARKER = "sync_marker"          # when the sync last did something, such as going through the whole activity list
 
 
 class Outage(Exception):
@@ -31,7 +37,7 @@ class Paused(Exception):
 
 class Sync:
     def __init__(self, api, fetch, today=None, log=print, batch=25, max_hours=6,
-                 off=(), history_from=None, chores=None):
+                 off=(), history_from=None, chores=None, quick=False):
         self.api, self.fetch, self.log, self.batch = api, fetch, log, batch
         self.chores = chores   # called when the API has something to do in Garmin, such as a new workout
         self.today = today or date.today()
@@ -44,13 +50,18 @@ class Sync:
         self.checked_at = time.monotonic()
         self.started = time.monotonic()
         self.deadline = self.started + max_hours * 3600
+        # A quick run fetches only what changes during the day, and always; a full run skips what it fetched a moment ago.
+        self.quick = quick
+        self.refresh = None if quick else REFRESH
 
     # ── run ──────────────────────────────────────────────────────────────
     def run(self) -> str:
-        self.run_id = self.api.start_run()
+        self.run_id = self.api.start_run(quick=True) if self.quick else self.api.start_run()
         status, message = "completed", None
+        phases = (self.quick_days, self.quick_activities, self.quick_plan) if self.quick else \
+            (self.recent_days, self.recent_ranges, self.snapshots, self.last_year, self.activities, self.ranges, self.older_days)
         try:
-            for phase in (self.recent_days, self.recent_ranges, self.snapshots, self.last_year, self.activities, self.ranges, self.older_days):
+            for phase in phases:
                 self.phase = phase.__name__
                 self.log(f"Phase: {self.phase}")
                 self.progress()
@@ -136,8 +147,14 @@ class Sync:
             return have["attempts"] < MAX_ATTEMPTS
         if last_day is None:
             return False
+        if self.quick:   # only what changes during the day: always
+            return True
         settled = datetime.combine(last_day + SETTLE, datetime.min.time(), timezone.utc)
-        return datetime.fromisoformat(have["fetchedAt"].replace("Z", "+00:00")) < settled
+        fetched = datetime.fromisoformat(have["fetchedAt"].replace("Z", "+00:00"))
+        if fetched >= settled:
+            return False
+        # The plan ahead is cheap and changes any moment: never skipped for being recent.
+        return self.refresh is None or kind in kinds.FUTURE_RANGES or fetched < _now() - self.refresh
 
     def attempt(self, kind, key, day, call, *args):
         """Fetch one thing. Returns (succeeded, payload); failures are recorded."""
@@ -183,6 +200,26 @@ class Sync:
         for block in range(current - 1, current - 14, -1):   # a year, before the long phases
             self.one_block(block, kinds.YEAR_FIRST)
 
+    # ── a quick run ──────────────────────────────────────────────────────
+    def quick_days(self):
+        wanted = {k: v for k, v in self.wanted(kinds.DAILY).items() if k in kinds.QUICK_DAILY}
+        for n in range(QUICK_DAYS):
+            self.one_day(self.today - timedelta(days=n), wanted)
+
+    def quick_activities(self):
+        """The newest activities: one page, and the details of what is new or changed."""
+        if kinds.ACTIVITY in self.off:
+            return
+        for activity in self.fetch(lambda g, s: g.get_activities(s, 20), 0) or []:
+            if (activity.get("startTimeLocal") or "9999")[:10] >= self.oldest.isoformat():
+                self.one_activity(clean(activity))
+
+    def quick_plan(self):
+        current = self.today.toordinal() // BLOCK
+        self.one_block(current, kinds.FUTURE_RANGES)
+        self.one_block(current + 1, kinds.FUTURE_RANGES)
+        self.one_block(current, kinds.QUICK_RANGES)
+
     def snapshots(self):
         key = self.today.isoformat()
         for kind, call in self.wanted(kinds.SNAPSHOTS).items():
@@ -208,8 +245,11 @@ class Sync:
         if kinds.ACTIVITY in self.off:
             return
         start, size = 0, 100
+        marker = self.state(MARKER).get("activities")
+        whole = marker is None or datetime.fromisoformat(marker["fetchedAt"].replace("Z", "+00:00")) < _now() - FULL_LIST
         while True:
             page = self.fetch(lambda g, s: g.get_activities(s, size), start) or []
+            before = self.stats["stored"]
             for activity in page:
                 # Leave half of the run for the rest of the history.
                 if time.monotonic() > (self.started + self.deadline) / 2:
@@ -221,6 +261,10 @@ class Sync:
                 self.stats["activitiesChecked"] = start
             self.log(f"Activities checked: {start}")
             if len(page) < size:
+                self.put(MARKER, "activities", self.today.isoformat(), "ok", {"wholeListOn": self.today.isoformat()}, self.today.isoformat())
+                return
+            if not whole and self.stats["stored"] == before:
+                self.log("Nothing new on this page; the whole list again within a day")
                 return
 
     def one_activity(self, activity):

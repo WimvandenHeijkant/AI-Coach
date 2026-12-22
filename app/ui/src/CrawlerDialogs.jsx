@@ -115,6 +115,7 @@ export function UrlDialog({ crawler, reload, onClose }) {
 export function ImportDialog({ crawler, reload, onClose }) {
   const { source, manifest } = crawler;
   const [files, setFiles] = useState([]), [done, setDone] = useState([]), [busy, setBusy] = useState(false), [error, setError] = useState(null);
+  const [picker, setPicker] = useState(0);   // a new file input after each import, so the same files can be chosen again
   const send = async (e) => {
     e.preventDefault();
     setBusy(true);
@@ -127,6 +128,8 @@ export function ImportDialog({ crawler, reload, onClose }) {
       } catch (err) { setError(`${file.name}: ${err.message}`); break; }
     }
     setBusy(false);
+    setFiles([]);
+    setPicker((n) => n + 1);
     reload();
   };
   return (
@@ -134,12 +137,15 @@ export function ImportDialog({ crawler, reload, onClose }) {
       {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
       <form onSubmit={send} className="space-y-4">
         <Field label="Files" hint={manifest.import.hint}>
-          <input className={inputStyle} type="file" accept={manifest.import.accept} multiple disabled={busy} onChange={(e) => setFiles([...e.target.files])} />
+          <input key={picker} className={inputStyle} type="file" accept={manifest.import.accept} multiple disabled={busy} onChange={(e) => { setFiles([...e.target.files]); setDone([]); }} />
         </Field>
         {done.length > 0 && (
-          <ul className="text-sm space-y-1">{done.map((d) => (
-            <li key={d.name}><span className="font-medium">{d.name}</span>: {d.rows} workouts{d.from && ` from ${d.from} to ${d.to}`}, {d.planned} planned, {d.comments} with a description or comments.</li>
-          ))}</ul>
+          <Notice tone="success">
+            <p className="font-medium">Imported. Choose more files, or close.</p>
+            <ul className="mt-1 space-y-1">{done.map((d) => (
+              <li key={d.name}>{d.name}: {d.rows} workouts{d.from && ` from ${d.from} to ${d.to}`}, {d.planned} planned, {d.comments} with a description or comments.</li>
+            ))}</ul>
+          </Notice>
         )}
         <Buttons><Button onClick={onClose}>{done.length ? 'Close' : 'Cancel'}</Button>
           <Button type="submit" variant="primary" disabled={busy || !files.length}>{busy ? 'Importing…' : 'Import'}</Button></Buttons>
@@ -252,6 +258,14 @@ export function SettingsDialog({ crawler, reload, onClose }) {
               ))}
             </select>
           </Field>
+          {crawler.manifest.quick && (
+            <Field label="In between" hint="A quick look at today, new activities and the plan: a few requests, so your dashboard and the coach are up to date. Look again on the dashboard also asks for one.">
+              <select className={inputStyle} value={config.quickMinutes ?? crawler.manifest.quick.defaultMinutes} disabled={!config.scheduled}
+                onChange={(e) => setConfig({ ...config, quickMinutes: Number(e.target.value) })}>
+                {[0, 5, 10, 15, 30, 60].map((m) => <option key={m} value={m}>{m === 0 ? 'No quick sync' : `Every ${m} minutes`}</option>)}
+              </select>
+            </Field>
+          )}
           <Field label="History from" hint="Leave empty to go back as far as there is data.">
             <input className={inputStyle} type="date" value={config.historyFrom ?? ''}
               onChange={(e) => setConfig({ ...config, historyFrom: e.target.value || null })} />

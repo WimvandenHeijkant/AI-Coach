@@ -30,7 +30,8 @@ export function crawlersRouter(baseUrl) {
   router.get('/', async (_req, res) => {
     const { rows } = await db.query(
       `SELECT c.*, s.name, c."lastSeenAt" > now() - interval '2 minutes' AS online,
-              (SELECT to_jsonb(r) FROM "SyncRuns" r WHERE r.source = c.source ORDER BY id DESC LIMIT 1) AS "lastRun"
+              (SELECT to_jsonb(r) FROM "SyncRuns" r WHERE r.source = c.source AND NOT r.quick ORDER BY id DESC LIMIT 1) AS "lastRun",
+              (SELECT to_jsonb(r) FROM "SyncRuns" r WHERE r.source = c.source AND r.quick ORDER BY id DESC LIMIT 1) AS "lastQuick"
        FROM "Crawlers" c JOIN "Sources" s ON s.id = c.source ORDER BY s.name`);
     res.json(rows.map((row) => ({ ...row, login: loginState(row.source), appPending: appPending(row.source) })));
   });
@@ -44,7 +45,7 @@ export function crawlersRouter(baseUrl) {
                   max(day) FILTER (WHERE status = 'ok')::text AS "lastDay",
                   max("lastError") AS "exampleError"
                 FROM "RawRecords" WHERE source = $1 GROUP BY kind ORDER BY kind`, [source]),
-      db.query('SELECT * FROM "SyncRuns" WHERE source = $1 ORDER BY id DESC LIMIT 10', [source]),
+      db.query('SELECT * FROM "SyncRuns" WHERE source = $1 AND NOT quick ORDER BY id DESC LIMIT 10', [source]),
       db.queryOne('SELECT pg_size_pretty(pg_database_size(current_database())) AS size'),
     ]);
     res.json({ kinds: kinds.rows, runs: runs.rows, databaseSize: size.size });

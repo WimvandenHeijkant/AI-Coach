@@ -67,6 +67,7 @@ function Crawler({ crawler, reload }) {
               {crawler.accountName && `${crawler.accountName} · `}
               {config.scheduled ? `Every ${config.intervalHours === 1 ? 'hour' : `${config.intervalHours} hours`}` : 'Only when you start it'}
               {connected && !running && config.scheduled && crawler.nextRunAt && ` · Next sync ${moment(crawler.nextRunAt)}`}
+              {crawler.lastQuick && ` · Quick look ${moment(crawler.lastQuick.startedAt)}${crawler.lastQuick.status === 'running' ? ', now' : ''}`}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">

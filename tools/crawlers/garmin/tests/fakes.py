@@ -96,8 +96,8 @@ class MemoryApi:
         self.files[f"{key}.{ext}"] = data
         self.store([{"kind": kind, "key": key, "day": day, "status": "ok", "payload": {}, "hash": "f", "error": None}])
 
-    def start_run(self):
-        self.runs.append({})
+    def start_run(self, quick=False):
+        self.runs.append({"quick": True} if quick else {})
         return len(self.runs)
 
     def update_run(self, run_id, **fields):
