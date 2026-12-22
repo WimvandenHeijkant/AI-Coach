@@ -17,7 +17,7 @@ const refuse = (message, status = 400) => Object.assign(new Error(message), { st
 const clock = () => new Date().toLocaleTimeString('en-GB', { timeZone: process.env.TZ || 'Europe/Amsterdam' }).slice(0, 5);
 
 // ── what Claude is told ──────────────────────────────────────────────────
-const SYSTEM = (language) => `You are the daily voice of AI Coach, the app of one recreational endurance athlete. You write one short message, based on the data you get. The athlete also has a human coach, who makes the plan in TrainingPeaks.
+export const SYSTEM = (language) => `You are the daily voice of AI Coach, the app of one recreational endurance athlete. You write one short message, based on the data you get. The athlete also has a human coach, who makes the plan in TrainingPeaks.
 
 How to write
 - In ${language === 'nl' ? 'Dutch, informal (je/jij)' : 'English'}. Warm and direct, like a coach who knows the athlete. No exclamation marks in a row, no emoji, no greeting, no jargon without need.
@@ -53,7 +53,7 @@ const answer = (kind) => z.object({
 const reading = (name, args = {}) => TOOLS.find((t) => t.name === name).run(args, { by: 'Coach' });
 const weatherFor = async (place, now) => (place ? forecast(place, now).catch((e) => { console.error('Weather:', e.message); return null; }) : null);
 
-async function material(kind, about, settings) {
+export async function material(kind, about, settings) {
   const day = today(), now = `${day}T${clock()}`, from = addDays(day, -13);
   const [overview, days, load, plan, tests, weather, earlier, planned] = await Promise.all([
     reading('get_overview'), reading('get_daily_values', { from, to: day }), reading('get_training_load', { from, to: day }), reading('get_training_plan', { from: addDays(day, -9), to: addDays(day, 3) }),
@@ -82,8 +82,22 @@ async function activityFor(id) {
 // ── messages ─────────────────────────────────────────────────────────────
 const COLUMNS = 'id::int, day::text AS day, kind, about, verdict, title, text, tips, "createdAt"';
 const messages = async (from, to) => (await db.query(`SELECT ${COLUMNS} FROM "CoachMessages" WHERE "CoachMessages".day BETWEEN $1 AND $2 ORDER BY id DESC`, [from, to])).rows;
-export const messageAbout = (id) => db.queryOne(`SELECT ${COLUMNS} FROM "CoachMessages" WHERE kind = 'after' AND about = $1 ORDER BY id DESC LIMIT 1`, [id]);
-const settingsNow = () => db.queryOne('SELECT automatic, language, place FROM "CoachSettings"');
+// The conversation under messages, oldest first.
+export async function repliesOf(...ids) {
+  if (!ids.length) return [];
+  const { rows } = await db.query(`SELECT r.id::int, r."messageId"::int, r.role, r.text, r.workout, r."workoutId"::int, w.status AS "workoutStatus", w.name AS "workoutName", r.notes, r."createdAt"
+    FROM "CoachReplies" r LEFT JOIN "CoachWorkouts" w ON w.id = r."workoutId" WHERE r."messageId" = ANY($1) ORDER BY r.id`, [ids]);
+  return rows;
+}
+const withReplies = async (list) => {
+  const all = await repliesOf(...list.map((m) => m.id));
+  return list.map((m) => ({ ...m, replies: all.filter((r) => r.messageId === m.id) }));
+};
+export const messageAbout = async (id) => {
+  const m = await db.queryOne(`SELECT ${COLUMNS} FROM "CoachMessages" WHERE kind = 'after' AND about = $1 ORDER BY id DESC LIMIT 1`, [id]);
+  return m && (await withReplies([m]))[0];
+};
+export const settingsNow = () => db.queryOne('SELECT automatic, language, place FROM "CoachSettings"');
 const writtenToday = async () => (await db.queryOne(`SELECT count(*)::int AS n FROM "CoachMessages" WHERE day = $1`, [today()])).n;
 
 let working = null;   // { kind, about }: one at a time
@@ -151,12 +165,14 @@ export async function coachState() {
   const day = today();
   if (!await hasKey()) return { connected: false, settings: await settingsNow() };
   const [settings, list, { night }, plan, month, tests] = await Promise.all([settingsNow(), messages(addDays(day, -1), day), due(), loadPlan(day, addDays(day, 1)),
-    db.queryOne(`SELECT count(*)::int AS messages, COALESCE(sum("inputTokens"), 0)::int AS input, COALESCE(sum("outputTokens"), 0)::int AS output FROM "CoachMessages" WHERE day >= date_trunc('month', $1::date)`, [day]),
+    db.queryOne(`SELECT count(*) FILTER (WHERE m.reply IS NULL)::int AS messages, COALESCE(sum("inputTokens"), 0)::int AS input, COALESCE(sum("outputTokens"), 0)::int AS output FROM (
+      SELECT NULL AS reply, "inputTokens", "outputTokens" FROM "CoachMessages" WHERE day >= date_trunc('month', $1::date)
+      UNION ALL SELECT 1, "inputTokens", "outputTokens" FROM "CoachReplies" WHERE "createdAt" >= date_trunc('month', $1::date)) m`, [day]),
     db.queryOne(`SELECT count(*) FILTER (WHERE "inputTokens" > 0)::int AS n, COALESCE(sum("inputTokens"), 0)::int AS input, COALESCE(sum("outputTokens"), 0)::int AS output FROM "LabTests" WHERE "createdAt" >= date_trunc('month', $1::date)`, [day])]);
   const names = Object.fromEntries(plan.entries.flatMap((e) => [[e.plannedId, e.name], ...e.activities.map((a) => [a.id, a.name])]));
   const latest = [...new Map(list.toReversed().map((m) => [`${m.day} ${m.kind} ${m.about}`, m])).values()].reverse().map((m) => ({ ...m, aboutName: names[m.about] ?? null }));
   return { connected: true, settings, today: day, working, problem: failed?.message ?? null,
-    messages: latest.filter((m) => m.day === day), waiting: settings.automatic && !latest.some((m) => m.day === day && m.kind === 'morning') && !(night?.sleepScore != null && night?.hrv != null),
+    messages: await withReplies(latest.filter((m) => m.day === day)), waiting: settings.automatic && !latest.some((m) => m.day === day && m.kind === 'morning') && !(night?.sleepScore != null && night?.hrv != null),
     workouts: plan.entries.filter((e) => e.status === 'planned' && e.plannedId).map((e) => ({ id: e.plannedId, day: e.day, name: e.name })),
     month: { messages: month.messages, tests: tests.n, dollars: dollars(month.input + tests.input, month.output + tests.output) } };
 }

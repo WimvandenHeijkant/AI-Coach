@@ -4,6 +4,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { z } from 'zod';
 
 export const MODEL = 'claude-opus-5-5';
 const DOLLARS = { input: 4 / 1e6, output: 20 / 1e6 };   // per token, for the estimate in the settings
@@ -33,6 +34,54 @@ export async function saveKey(key) {
   await rename(`${KEY_FILE}.tmp`, KEY_FILE);
 }
 export const deleteKey = () => rm(KEY_FILE, { force: true });
+
+const schemaOf = (input) => { const { $schema: _version, ...schema } = z.toJSONSchema(input, { io: 'input' }); return schema; };
+
+// A conversation in which Claude can use tools. tools: [{ name, description, input (zod object), run(args) -> object }].
+// Each round's answer goes back unchanged, as the API asks. Returns the last text and what it cost.
+export async function converse({ system, messages, tools, effort = 'low', rounds = 6, use = client }) {
+  const key = await readKey();
+  if (!key) throw problem('Enter a Claude API key first.', 400);
+  const byName = new Map(tools.map((t) => [t.name, t]));
+  const definitions = tools.map((t) => ({ name: t.name, description: t.description, input_schema: schemaOf(t.input) }));
+  const history = [...messages];
+  let input = 0, output = 0, model = MODEL;
+  for (let round = 0; round < rounds; round++) {
+    let answer;
+    try {
+      answer = await use(key).beta.messages.create({
+        model: MODEL, max_tokens: 8_000, system, messages: history, tools: definitions, output_config: { effort },
+        betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+      });
+    } catch (e) { throw explainError(e); }
+    const u = answer.usage;
+    input += u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+    output += u.output_tokens;
+    model = answer.model;
+    if (answer.stop_reason === 'refusal') throw problem('Claude did not want to answer this.');
+    if (answer.stop_reason === 'max_tokens') throw problem('The answer of Claude was not complete. Try again.');
+    history.push({ role: 'assistant', content: answer.content });
+    const calls = answer.content.filter((b) => b.type === 'tool_use');
+    if (answer.stop_reason !== 'tool_use' || !calls.length) {
+      const text = answer.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n\n').trim();
+      return { text, model, inputTokens: input, outputTokens: output };
+    }
+    const results = [];
+    for (const call of calls) {
+      const tool = byName.get(call.name), parsed = tool?.input.safeParse(call.input);
+      let content, isError = false;
+      if (!tool) [content, isError] = [`No tool called ${call.name}.`, true];
+      else if (!parsed.success) [content, isError] = [`Invalid input: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`, true];
+      else {
+        try { content = JSON.stringify(await tool.run(parsed.data)); }
+        catch (e) { [content, isError] = [e.explain ? e.message : 'The tool failed.', true]; if (!e.explain) console.error(`Coach tool ${call.name}:`, e.message); }
+      }
+      results.push({ type: 'tool_result', tool_use_id: call.id, content, ...(isError && { is_error: true }) });
+    }
+    history.push({ role: 'user', content: results });
+  }
+  throw problem('The coach needed too many steps for this answer. Ask it more simply.');
+}
 
 // One question, one answer in the shape of `schema` (zod).
 export async function ask({ system, content, schema, effort = 'low' }) {

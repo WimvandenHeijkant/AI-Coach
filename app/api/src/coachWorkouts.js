@@ -86,7 +86,8 @@ export function toGarmin({ sport, name, description, steps }) {
     ...(total && { estimatedDurationInSecs: total }), workoutSegments: [{ segmentOrder: 1, sportType, workoutSteps: steps.map(convert) }] };
 }
 
-export async function createWorkout(input, by, today, plannedDay) {
+// Everything that can be checked before it is made; also for a proposal that is only shown.
+export async function checkWorkout(input, today, plannedDay) {
   const w = newWorkoutShape.parse(input);
   for (const s of w.steps) (s.repeat ? s.steps : [s]).forEach(checkStep);
   if (w.day < today) throw explain('The day has passed. Choose today or later.');
@@ -96,6 +97,11 @@ export async function createWorkout(input, by, today, plannedDay) {
   if (seconds > 6 * 3600) throw explain('At most 6 hours.');
   const from = w.replaces ? await plannedDay(w.replaces) : null;   // before the transaction: the portable version has one connection
   if (w.replaces && !from) throw explain('No planned entry with that plannedId. Get it from get_training_plan.', 404);
+  return { w, seconds, from };
+}
+
+export async function createWorkout(input, by, today, plannedDay) {
+  const { w, seconds, from } = await checkWorkout(input, today, plannedDay);
   const garmin = toGarmin(w);
   return db.tx(async (c) => {
     // one at a time, so the limit holds also with two calls at once
