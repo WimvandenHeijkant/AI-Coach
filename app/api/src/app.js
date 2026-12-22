@@ -15,7 +15,6 @@ import { dataRouter } from './routes/data.js';
 import { measurementsRouter } from './routes/measurements.js';
 import { guideRouter } from './routes/guide.js';
 import { notesRouter } from './routes/notes.js';
-import { preferencesRouter } from './routes/preferences.js';
 import { ingestRouter } from './routes/ingest.js';
 import { statusRouter } from './routes/status.js';
 import { workerRouter } from './routes/worker.js';
@@ -46,7 +45,6 @@ export function createApp() {
   app.use('/api/coach', sameOrigin, auth.requireUser, coachRouter());
   app.use('/api/guide', sameOrigin, auth.requireUser, guideRouter());
   app.use('/api/measurements', sameOrigin, auth.requireUser, measurementsRouter());
-  app.use('/api/preferences', sameOrigin, auth.requireUser, preferencesRouter());
   app.use('/api/assistants', sameOrigin, auth.requireUser, assistantsRouter(mcp));
   // For AI assistants: needs a token from the identity provider.
   app.use(mcpRouter(mcp));

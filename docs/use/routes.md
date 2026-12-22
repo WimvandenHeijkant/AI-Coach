@@ -25,7 +25,7 @@ goes on which stretch, and how far you ride easy before it. It can also take an 
 [BRouter](https://brouter.de), on your server.
 
 - A planned route is a draft first. The **Routes** page shows it on a map with the fit to the workout and its roads.
-  Turn the page on in **Settings**; the map behind the route comes from OpenStreetMap, and only if you turn that on.
+  The tab is there when your server runs the route planner. The map behind the route comes from OpenStreetMap, and only if you turn that on.
 - **Put in Garmin** (or ask the assistant) makes it a *course* in Garmin Connect, named **AI Coach: …**, private. Send it to your watch from the Garmin Connect
   app or let it sync. **Take out of Garmin** removes it again. Only courses that AI Coach made can be removed; at most 5 a day.
 - Only running and cycling, road or gravel.

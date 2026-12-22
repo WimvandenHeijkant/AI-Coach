@@ -2,8 +2,8 @@
 
 Sign-in is off at first, and then everyone who can open the address can see and change everything. The ports listen only on the machine itself, so that is fine until you publish it.
 
-AI Coach works with any OpenID Connect provider. The steps below are for [Authentik](https://goauthentik.io). The app shows the same steps, with your own address filled in: turn on
-**Authentication** under *Visible tabs*, in the menu at the top right.
+AI Coach works with any OpenID Connect provider. The steps below are for [Authentik](https://goauthentik.io). The app shows the same steps, with your own address filled in: see
+**Settings → Sign-in**, in the menu at the top right.
 
 1. Create an application with an **OAuth2/OpenID Provider**, client type **Confidential**. Redirect URI: `https://coach.example.com/api/auth/callback`, matching mode **Strict**.
 2. Bind it to your own user or group. Without that, everyone in your Authentik can sign in.

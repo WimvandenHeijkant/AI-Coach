@@ -1,6 +1,8 @@
-// Settings for the whole app: the Claude API key, which the coach and the reading of tests share, and the coach.
+// Settings for the whole app, in parts: the coach with the Claude API key, AI assistants, and sign-in.
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
+import AssistantsPage from './AssistantsPage.jsx';
+import { AuthPage } from './Auth.jsx';
 import { number } from './format.js';
 import { browserPlace } from './location.js';
 import { Section } from './tiles.jsx';
@@ -8,7 +10,27 @@ import { Badge, Button, Field, inputStyle, Notice } from './ui.jsx';
 
 const link = 'text-primary dark:text-info hover:underline';
 
-export default function SettingsPage() {
+// '#settings/assistants' opens that part.
+export const PARTS = { '': ['Coach and API key', CoachSettings], assistants: ['AI assistants', AssistantsPage], authentication: ['Sign-in', AuthPage] };
+
+export default function SettingsPage({ auth, path }) {
+  const part = PARTS[path[0] ?? ''] ? path[0] ?? '' : '';
+  const Part = PARTS[part][1];
+  return (
+    <div className="space-y-6">
+      <h1 className="text-2xl font-bold">Settings</h1>
+      <nav className="flex gap-1 overflow-x-auto text-sm" aria-label="Parts of the settings">
+        {Object.entries(PARTS).map(([id, [name]]) => (
+          <a key={id} href={id ? `#settings/${id}` : '#settings'} aria-current={id === part ? 'page' : undefined}
+            className={`px-3 py-1.5 rounded-full whitespace-nowrap ${id === part ? 'bg-surface-raised border border-border font-medium' : 'border border-transparent text-text-muted hover:text-text'}`}>{name}</a>
+        ))}
+      </nav>
+      <Part auth={auth} />
+    </div>
+  );
+}
+
+function CoachSettings() {
   const [data, setData] = useState(null), [error, setError] = useState(null), [busy, setBusy] = useState(false);
   useEffect(() => { api('coach').then(setData, (e) => setError(e.message)); }, []);
   const send = async (path, method, body) => {
@@ -18,7 +40,6 @@ export default function SettingsPage() {
   };
   return (
     <div className="space-y-6 max-w-2xl">
-      <h1 className="text-2xl font-bold">Settings</h1>
       {error && <Notice tone="danger">{error}</Notice>}
       {data && <><Key data={data} busy={busy} send={send} /><Coach settings={data.settings} busy={busy} set={(change) => send('settings', 'PUT', { ...data.settings, ...change })} /></>}
     </div>

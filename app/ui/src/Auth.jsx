@@ -27,7 +27,6 @@ export function AuthPage({ auth }) {
   const rows = [['Issuer', issuer], ['Client ID', clientId], ['Required group', requiredGroup || 'Anyone your provider lets in'], ['Address', baseUrl]];
   return (
     <div className="space-y-6 max-w-4xl">
-      <h1 className="text-2xl font-bold">Authentication</h1>
       <Card className="p-5">
         <h2 className="font-semibold flex items-center gap-2">Sign-in <Badge tone={auth.enabled ? 'success' : 'warning'}>{auth.enabled ? 'On' : 'Off'}</Badge></h2>
         {auth.enabled ? (

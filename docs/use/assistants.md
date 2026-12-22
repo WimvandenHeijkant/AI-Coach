@@ -45,7 +45,7 @@ Every call is listed on the **AI assistants** page.
 
 Assistants connect from the internet. So you need an address with HTTPS that is reachable from outside, and [sign-in](../admin/authentication.md) must be on.
 
-1. Turn on **AI assistants** under *Visible tabs*, in the menu at the top right. That page has every step, with your own addresses filled in.
+1. Open **Settings → AI assistants**, in the menu at the top right. It has every step, with your own addresses filled in.
 2. Create a **second** application at your identity provider. It must not be the one the website uses.
 3. Put `MCP_OIDC_ISSUER` and `MCP_OIDC_CLIENT_ID` in `.env` and run `docker compose up -d`.
 4. Add the address in Claude or ChatGPT, with the client ID and secret of that second application.

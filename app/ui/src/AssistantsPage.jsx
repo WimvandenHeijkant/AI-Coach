@@ -9,7 +9,6 @@ export default function AssistantsPage({ auth }) {
   const idp = auth.settings?.issuer ? new URL(auth.settings.issuer).origin : 'https://<your Authentik address>';
   return (
     <div className="space-y-6 max-w-5xl">
-      <h1 className="text-2xl font-bold">AI assistants</h1>
       <Card className="p-5 text-sm">
         <h2 className="font-semibold flex items-center gap-2 text-base">MCP server <Badge tone={data.enabled ? 'success' : 'neutral'}>{data.enabled ? 'On' : 'Off'}</Badge></h2>
         <p className="mt-2">Lets Claude or ChatGPT read your training data, so you can ask questions about it. They can also save what you tell them as notes. They cannot change measured data, and every call is listed below.</p>
@@ -23,7 +22,7 @@ export default function AssistantsPage({ auth }) {
       <Card className="p-5 text-sm">
         <details open={!data.enabled}>
           <summary className="font-semibold text-base cursor-pointer">1. Turn it on with Authentik</summary>
-          {!auth.enabled && <Notice tone="warning" className="mt-3">Turn sign-in on first, on the Authentication page.</Notice>}
+          {!auth.enabled && <Notice tone="warning" className="mt-3">Turn sign-in on first, under <a href="#settings/authentication" className="underline">Sign-in</a>.</Notice>}
           <ol className="list-decimal pl-5 space-y-3 mt-3">
             <li>Go to <b>Applications → Applications → Create with provider</b>. Use the name <Code>AI Coach MCP</Code> and the slug <Code>ai-coach-mcp</Code>. This is a second application, next to the one for this website.</li>
             <li>Choose <b>OAuth2/OpenID Provider</b> with client type <b>Confidential</b> and a <b>signing key</b> (RS256). Add this redirect URI with matching mode <b>Strict</b>, for Claude:<br /><Code>https://claude.ai/api/mcp/auth_callback</Code></li>

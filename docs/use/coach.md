@@ -23,7 +23,7 @@ The conversation stays under the message. Later messages know your notes, not th
 ## Set it up
 
 1. Create an API key in the [Claude Console](https://platform.claude.com/settings/keys). Set a spending limit there.
-2. Enter it under **Settings and API key**, in the menu at the top right. Choose the language there too: Dutch or English.
+2. Enter it under **Settings**, in the menu at the top right. Choose the language there too: Dutch or English.
 3. For the weather, allow your browser to share its location or type a place.
 
 A message costs a few dollar cents, and so does an answer to you. The settings page shows what this month cost. There are at most 20 messages and 40 answers a day.

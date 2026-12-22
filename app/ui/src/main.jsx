@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api } from './api.js';
-import AssistantsPage from './AssistantsPage.jsx';
 import CrawlersPage from './CrawlersPage.jsx';
 import DashboardPage from './DashboardPage.jsx';
-import { AuthPage, SignIn } from './Auth.jsx';
+import { SignIn } from './Auth.jsx';
 import { ActivitiesPage, DailyPage } from './DataPages.jsx';
 import GuidePage from './GuidePage.jsx';
 import MeasurementsPage from './MeasurementsPage.jsx';
@@ -15,24 +14,24 @@ import { SettingsMenu } from './SettingsMenu.jsx';
 import { Notice } from './ui.jsx';
 import './index.css';
 
-// Optional tabs are hidden until you turn them on in the settings menu. Their address always works.
+// Routes shows only when this server has a route planner. Guide and settings are in the menu at the top right.
 const PAGES = {
   dashboard: ['Dashboard', DashboardPage],
   activities: ['Activities', ActivitiesPage],
   notes: ['Notes', NotesPage],
-  routes: ['Routes', RoutesPage, 'optional'],
+  routes: ['Routes', RoutesPage, 'routing'],
   daily: ['Daily values', DailyPage],
   measurements: ['Measurements', MeasurementsPage],
   crawlers: ['Crawlers', CrawlersPage],
   guide: ['Goal and philosophy', GuidePage, 'menu'],
-  settings: ['Settings', SettingsPage, 'menu'],   // these two from the menu at the top right
-  assistants: ['AI assistants', AssistantsPage, 'optional'],
-  authentication: ['Authentication', AuthPage, 'optional'],
+  settings: ['Settings', SettingsPage, 'menu'],
 };
-const OPTIONAL = Object.entries(PAGES).filter(([, p]) => p[2] === 'optional').map(([id, [label]]) => ({ id, label }));
+// Pages that moved into the settings, for old links.
+const MOVED = { assistants: ['settings', 'assistants'], authentication: ['settings', 'authentication'] };
 // '#dashboard/load' is the page dashboard, opened at load.
 const fromHash = () => {
-  const [page, ...path] = window.location.hash.slice(1).split('/');
+  const [first, ...rest] = window.location.hash.slice(1).split('/');
+  const [page, ...path] = MOVED[first] ? [...MOVED[first], ...rest] : [first, ...rest];
   return PAGES[page] ? { page, path } : { page: 'dashboard', path: [] };
 };
 const prefersDark = () => (localStorage.getItem('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
@@ -41,7 +40,7 @@ function App() {
   const [{ page, path }, setRoute] = useState(fromHash);
   const [dark, setDark] = useState(prefersDark);
   const [auth, setAuth] = useState(null);
-  const [visible, setVisible] = useState([]);
+  const [routing, setRouting] = useState(false);
   const [error, setError] = useState(null);
   useEffect(() => {
     const load = () => api('auth/me').then(setAuth, (e) => setError(e.message));
@@ -57,14 +56,8 @@ function App() {
   useEffect(() => { document.documentElement.classList.toggle('dark', dark); }, [dark]);
   const signedIn = Boolean(auth && (!auth.enabled || auth.user));
   useEffect(() => {
-    if (signedIn) api('preferences').then((p) => setVisible(p.visibleTabs), (e) => setError(e.message));
+    if (signedIn) api('data/routes').then((r) => setRouting(r.on), () => setRouting(false));
   }, [signedIn]);
-  const toggleTab = async (id) => {
-    const next = visible.includes(id) ? visible.filter((t) => t !== id) : [...visible, id];
-    setVisible(next);
-    if (page === id && !next.includes(id)) window.location.hash = 'dashboard';
-    try { await api('preferences', { method: 'PUT', body: { visibleTabs: next } }); setError(null); } catch (e) { setVisible(visible); setError(e.message); }
-  };
   const switchTheme = () => {
     localStorage.setItem('theme', dark ? 'light' : 'dark');
     setDark(!dark);
@@ -82,13 +75,12 @@ function App() {
             AI Coach
           </span>
           <nav className="flex gap-1 order-last sm:order-none w-full sm:w-auto overflow-x-auto">
-            {signedIn && Object.entries(PAGES).filter(([id, p]) => !p[2] || visible.includes(id)).map(([id, [label]]) => (
+            {signedIn && Object.entries(PAGES).filter(([, p]) => !p[2] || (p[2] === 'routing' && routing)).map(([id, [label]]) => (
               <a key={id} href={`#${id}`} aria-current={page === id ? 'page' : undefined}
                 className={`px-3 py-3 text-sm font-medium whitespace-nowrap border-b-2 ${page === id ? 'border-brand text-text' : 'border-transparent text-text-muted hover:text-text'}`}>{label}</a>
             ))}
           </nav>
-          <SettingsMenu name={auth?.user?.name} dark={dark} onTheme={switchTheme} tabs={signedIn ? OPTIONAL : []} visible={visible}
-            onToggle={toggleTab} signedIn={signedIn} onSignOut={auth?.user && signOut} />
+          <SettingsMenu name={auth?.user?.name} dark={dark} onTheme={switchTheme} signedIn={signedIn} onSignOut={auth?.user && signOut} />
         </div>
       </header>
       <main className="max-w-7xl mx-auto p-4 sm:p-6">
