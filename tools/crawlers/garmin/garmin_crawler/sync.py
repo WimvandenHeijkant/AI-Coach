@@ -31,8 +31,9 @@ class Paused(Exception):
 
 class Sync:
     def __init__(self, api, fetch, today=None, log=print, batch=25, max_hours=6,
-                 off=(), history_from=None):
+                 off=(), history_from=None, chores=None):
         self.api, self.fetch, self.log, self.batch = api, fetch, log, batch
+        self.chores = chores   # called when the API has something to do in Garmin, such as a new workout
         self.today = today or date.today()
         self.states, self.buffer, self.kind_errors = {}, [], {}
         self.errors_in_row = 0
@@ -75,8 +76,11 @@ class Sync:
 
     def progress(self):
         self.checked_at = time.monotonic()
-        if self.api.update_run(self.run_id, phase=self.phase, stats=self.stats).get("stopRequested"):
+        answer = self.api.update_run(self.run_id, phase=self.phase, stats=self.stats)
+        if answer.get("stopRequested"):
             raise Stopped
+        if answer.get("chores") and self.chores:
+            self.chores()
 
     def check_time(self):
         """Long phases end in time, so that a new run picks up today's data first."""

@@ -45,7 +45,7 @@ Open <http://localhost:3001> and go to **Crawlers → Garmin Connect → Connect
 | **[Dashboard](docs/use/dashboard.md)** | Load, recovery, sleep and plan at a glance, with a page behind every card |
 | **[Planned and done](docs/use/planning.md)** | How much of each workout you did, and whether the intervals were as planned |
 | **[The coach](docs/use/coach.md)** | A short message by Claude in the morning, before a workout and after it |
-| **[AI assistants](docs/use/assistants.md)** | Ask ChatGPT or Claude about your training, and let them save your notes |
+| **[AI assistants](docs/use/assistants.md)** | Ask ChatGPT or Claude about your training, let them save your notes, and make a workout that goes to your watch |
 | **[Measurements](docs/use/measurements.md)** | Lactate tests from a PDF, and a correction for a power meter that is off |
 | **Your data stays** | Every answer from Garmin is kept unchanged, with the original recordings |
 
@@ -61,7 +61,8 @@ Open <http://localhost:3001> and go to **Crawlers → Garmin Connect → Connect
 ## Good to know
 
 - Garmin has no official API for personal use. This uses the unofficial [python-garminconnect](https://github.com/cyberjunky/python-garminconnect),
-  which can break when Garmin changes something. Nothing is ever written to Garmin.
+  which can break when Garmin changes something. AI Coach writes to Garmin only one thing: a workout that your AI assistant made
+  at your request, which it can also take away again.
 - The coach needs a Claude API key, which costs money per message. Everything else works without it.
 - This is no medical device, and its advice is no diagnosis.
 

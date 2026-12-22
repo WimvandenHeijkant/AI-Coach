@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { checkCoach } from '../coach.js';
+import { choreWaiting } from '../coachWorkouts.js';
 import * as db from '../db/connection.js';
 
 const FILES_DIR = process.env.FILES_DIR || '/data/files';
@@ -101,7 +102,8 @@ export function ingestRouter() {
                             ELSE now() + (c.config->>'intervalHours')::int * interval '1 hour' END
        WHERE source = $1`, [run.source, status, req.params.id]);
     if (status === 'completed') checkCoach().catch((e) => console.error('The coach failed:', e.message));
-    res.json({ stopRequested: run.stopRequested });
+    // a workout for the Garmin calendar should not wait for a sync of hours
+    res.json({ stopRequested: run.stopRequested, chores: run.source === 'garmin' && !status && await choreWaiting() });
   });
 
   return router;

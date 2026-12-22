@@ -10,7 +10,7 @@ import { Icon, sportColor, sportIcon } from './icons.jsx';
 import { BalanceChart, Load } from './Load.jsx';
 import { Battery, Intensity, Steps } from './Metrics.jsx';
 import { localToday } from './period.js';
-import { legendOf, Planning, PlanLegend, PlanMark, totals, within } from './Planning.jsx';
+import { byCoach, legendOf, Planning, PlanLegend, PlanMark, totals, within } from './Planning.jsx';
 import { Hrv, HrvChart, RestingHeartRate, Sleep } from './Recovery.jsx';
 import { Running } from './Running.jsx';
 import { Card, Notice } from './ui.jsx';
@@ -110,7 +110,7 @@ const Badge = ({ children }) => <span className="px-2.5 py-1 rounded bg-surface-
 // What was done today, and the next day with something planned.
 function Next({ today, done, next }) {
   const items = [...done.filter((e) => e.status !== 'movement').map((e) => ({ e, badge: 'Done', day: today, href: activityLink(e.activities[0]), text: sum(e.activities) })),
-    ...next.map((e) => ({ e, badge: e.own ? 'Your plan' : 'Workout', day: e.day, text: [e.plannedSeconds && duration(e.plannedSeconds), e.note].filter(Boolean).join(' · ') || 'Planned' }))];
+    ...next.map((e) => ({ e, badge: byCoach(e) ? 'AI Coach' : e.own ? 'Your plan' : 'Workout', day: e.day, text: [e.plannedSeconds && duration(e.plannedSeconds), e.note].filter(Boolean).join(' · ') || 'Planned' }))];
   if (!items.length) return null;
   return (
     <Group title="Today and next">

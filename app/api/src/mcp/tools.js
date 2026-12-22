@@ -1,6 +1,7 @@
 // What an AI assistant can do: read everything, and write notes. Nothing here changes measured data.
 // A tool is { name, title, description, input (zod), run(args, { by }) -> object }, with for one that
-// writes: writes: true, replaces: true if it can replace something, and logged(args): what may go in the log, without the text of the note.
+// writes: writes: true, replaces: true if it can replace something, outside: true if it changes something outside AI Coach (Garmin),
+// and logged(args): what may go in the log, without the text of the note.
 import { z } from 'zod';
 import { addDays, loadPlan, loadTrends, today } from '../training.js';
 import * as db from '../db/connection.js';
@@ -11,21 +12,23 @@ import { confirmedTests, garminReference } from '../labTests.js';
 import { currentGuide, guideChange, saveGuide } from '../guide.js';
 import { exerciseLoad, loadBalance, loadFocus, loadNights } from '../load.js';
 import { correctPower, meterOf } from '../power.js';
-import { changePlan, planChange } from '../planChanges.js';
+import { changePlan, planChange, plannedDay } from '../planChanges.js';
+import { createWorkout, MOST_PER_DAY, newWorkout, removeWorkout } from '../coachWorkouts.js';
 import { sportGroup } from '../sports.js';
 import { HIDDEN_KINDS, shorten, withoutPrivate } from './private.js';
 
 const MAX_CHARS = 60_000;   // about 15,000 tokens: more only crowds the conversation
 
-export const INSTRUCTIONS = `AI Coach holds the training and health data of one person, the user: activities, planned workouts from TrainingPeaks, sleep, heart rate variability, resting heart rate, stress and more, copied from Garmin, weight and body composition from Withings, and the user's own notes. Measured data is read-only; notes you can add and update.
+export const INSTRUCTIONS = `AI Coach holds the training and health data of one person, the user: activities, planned workouts from TrainingPeaks, sleep, heart rate variability, resting heart rate, stress and more, copied from Garmin, weight and body composition from Withings, and the user's own notes. Measured data is read-only; notes you can add and update. You can also make a workout with steps and put it in the user's Garmin calendar.
 - Start with get_overview: it gives today's date, the current state, the notes that matter now and how far back the data goes.
 - If get_overview has followUpsDue, ask about them early in the conversation, kindly and one at a time, for example whether the user feels better. Then record the answer with update_note: close it when it is over (with toDay), or set a new followUpOn when it is not.
 - When the user tells you how they feel or why training went differently (illness, injury, stress, sleep, travel, how a session felt), save it with add_note and tell them in one line what you saved. Save what they said, not your conclusions. If something is unfinished, set followUpOn. Check the notes first: add to an existing one with update_note rather than making a second about the same thing.
 - Take notes into account when you judge training: missed sessions during illness are not a lack of discipline, and after illness building up gently comes before catching up.
 - The history is still being copied, newest first. Before "activitiesFrom" data is missing, which is not the same as no training. Say so when it matters.
 - Planned versus done: "missed" means no activity was found for it. The user may have done it on another day without starting the workout on the watch, so look at the notes and ask before drawing conclusions. "done" only means that it was done: donePercentOfPlannedTime says how much of the planned time, and may be far under or over 100; workBlocks says how many of the work blocks or intervals were good, too easy, too hard, short or missing, for workouts started on the watch. "extra" means training without a plan, "unknown" means not copied yet, "skipped" means the user chose not to do it, and "other" is something planned that is not training, such as a sauna.
-- When the user changes the plan (another day, skipping, something else instead, or done without the watch), record it with change_plan and a short note. It is kept only here: say that Garmin and TrainingPeaks still show the old plan. Replacing one thing by another is skip plus add. If the change is clear, do it and confirm in one line; if you cannot tell which entry is meant, ask.
+- When the user changes the plan (another day, skipping, something else instead, or done without the watch), record it with change_plan and a short note. It is kept only here: say that Garmin and TrainingPeaks still show the old plan. Replacing one thing by another is skip plus add, or create_garmin_workout with replaces when the new one should be on the watch. If the change is clear, do it and confirm in one line; if you cannot tell which entry is meant, ask.
 - Not everything recorded is training. "movement" is everyday activity, such as cycling with the children: it is good and it counts, but report it apart and never judge it as a training session. Each activity says whether it counts as training or movement and why. That is a proposal from heart rate, duration and load, unless the user decided. When the user says otherwise, use set_training_or_movement. When a recent one has "sure": false, you may ask.
+- You can make a workout with steps (warm-up, intervals, cool-down, with heart rate, pace or power targets) and put it in the Garmin calendar with create_garmin_workout, for example when the user wants to run instead of ride, or has no coach. Always show the workout first: day, steps, targets and why, and call the tool only after the user agreed to that version. Base targets on get_lab_tests first, then Garmin's zones, and on the training guide, recent load and how the user feels. When it takes the place of a planned workout, pass its plannedId as replaces: that one stays in Garmin and TrainingPeaks and counts here as replaced. Only workouts made this way can be removed again (remove_garmin_workout); never promise to change other things in Garmin or TrainingPeaks.
 - For how hard to train, look at get_training_load (acute against chronic load, load focus) together with sleep score and heart rate variability against its normal range.
 - get_lab_tests has professional tests, such as a lactate test. Where they differ from Garmin's zones, they go first.
 - The training guide is the user's own goal and training philosophy. If get_overview says there is one, read it with get_training_guide before you judge training or give advice, and advise in its spirit.
@@ -73,7 +76,8 @@ function totals(entries) {
 }
 const planEntry = (e) => tidy({
   day: e.day, status: e.status, sport: e.sport, name: e.name, plannedDay: e.plannedDay === e.day ? null : e.plannedDay,
-  plannedMinutes: minutes(e.plannedSeconds), donePercentOfPlannedTime: e.share == null ? null : Math.round(e.share * 100), plannedId: e.plannedId, workBlocks: e.work?.planned ? e.work : null, note: e.note, changedByUser: e.changed || null, addedByUser: e.own || null,
+  plannedMinutes: minutes(e.plannedSeconds), donePercentOfPlannedTime: e.share == null ? null : Math.round(e.share * 100), plannedId: e.plannedId, workBlocks: e.work?.planned ? e.work : null, note: e.note, changedByUser: e.changed || null, addedByUser: (e.own && !e.coachWorkout) || null,
+  replacedBy: e.replacedBy ?? null, madeByAiCoach: e.coachWorkout ?? (e.name?.startsWith('AI Coach: ') || null),
   activities: e.activities.length ? e.activities.map((a) => tidy({ id: a.id, name: a.name, type: a.type, minutes: minutes(a.seconds),
     distanceKm: a.km ? round(a.km, 2) : null, averageHeartRateBpm: a.heartRate, trainingLoad: round(a.load, 0), countsAs: a.countsAs })) : null,
 });
@@ -141,7 +145,7 @@ export const TOOLS = [
   },
   {
     name: 'get_training_plan', title: 'Planned versus done',
-    description: 'Every planned workout and every activity per day, matched: done, missed, planned (still to come), extra (training without a plan), skipped (on purpose), other (planned, but not training), movement (everyday activity, not training) or unknown. With totals. At most 100 days; for longer periods use get_training_summary.',
+    description: 'Every planned workout and every activity per day, matched: done, missed, planned (still to come), extra (training without a plan), skipped (on purpose; replacedBy names the workout made by AI Coach that took its place), other (planned, but not training), movement (everyday activity, not training) or unknown. With totals. At most 100 days; for longer periods use get_training_summary.',
     input: range,
     async run(args) {
       checkRange(args, 100);
@@ -283,6 +287,24 @@ export const TOOLS = [
       const { plannedId, day: on } = await changePlan(args, by, today());
       const { entries } = await loadPlan(on, on);
       return { changed: args.action, plannedId, thatDay: { day: on, entries: entries.map(planEntry) }, note: 'Garmin and TrainingPeaks are not changed.' };
+    },
+  },
+  {
+    name: 'create_garmin_workout', title: 'Put a workout in Garmin', writes: true, outside: true,
+    description: `Makes a workout with steps and puts it in the user's Garmin calendar on the given day, from where it goes to the watch. Only after the user agreed to exactly this workout. Its name starts with "AI Coach: ". With replaces, the planned workout it takes the place of counts here as replaced; that one stays in Garmin and TrainingPeaks. At most ${MOST_PER_DAY} new workouts a day. Targets: heartRate in beats per minute, pace as m:ss per km, power in watts.`,
+    input: newWorkout, logged: ({ day, sport, name, replaces }) => ({ day, sport, name, replaces }),
+    async run(args, { by }) {
+      const made = await createWorkout(args, by, today(), plannedDay);
+      return { ...made, plannedId: `coach-${made.id}`,
+        note: 'It goes to Garmin within a few minutes, while the Garmin crawler runs. The watch gets it at its next sync with Garmin Connect. It can be taken away with remove_garmin_workout.' };
+    },
+  },
+  {
+    name: 'remove_garmin_workout', title: 'Take a workout out of Garmin', writes: true, replaces: true, outside: true,
+    description: 'Takes a workout made with create_garmin_workout out of the Garmin calendar and the workout list again, and gives back the planned workout it replaced. Give the id or plannedId it got (from create_garmin_workout or get_training_plan). Other workouts cannot be removed.',
+    input: { id: z.string().max(40).describe('The id or plannedId of a workout made by AI Coach') },
+    async run({ id }) {
+      return { ...await removeWorkout(id), note: 'Garmin is changed within a few minutes, while the Garmin crawler runs.' };
     },
   },
   {

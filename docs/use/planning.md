@@ -11,6 +11,7 @@ The plan is what is in your Garmin calendar, for example from TrainingPeaks. Eac
 | Circle with a ring | More than planned |
 | ✗ | Not done |
 | + | Training that was not in the plan |
+| ⇄ | Replaced by a workout your assistant made |
 
 ## Were the intervals as planned?
 
@@ -21,4 +22,5 @@ A workout that you did without starting it on the watch is only compared on time
 
 Did you do something else? Tell your [AI assistant](assistants.md). It can move or skip a workout, mark one as done without a recording, or add something of your own,
 such as a sauna, with a short note. These changes stay in AI Coach: Garmin and TrainingPeaks keep the old plan. You can undo them on this page.
+An assistant can also [make a workout for your watch](assistants.md#workouts-on-your-watch) that takes the place of a planned one.
 If Garmin moves the same workout later, Garmin wins.

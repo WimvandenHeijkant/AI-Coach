@@ -1,6 +1,7 @@
 // What a crawler worker uses to announce itself and to get its orders.
 import express, { Router } from 'express';
 import * as db from '../db/connection.js';
+import { choreDone, nextChore } from '../coachWorkouts.js';
 import { appTaken, clearLogin, setLoginState, takeApp, takeCode, takeCredentials } from '../crawlers/logins.js';
 
 export function workerRouter() {
@@ -31,6 +32,10 @@ export function workerRouter() {
     const login = takeCredentials(source);
     if (login) return res.json({ command: 'login', ...login });
     await db.query('UPDATE "Crawlers" SET "lastSeenAt" = now() WHERE source = $1', [source]);
+    if (source === 'garmin') {
+      const chore = await nextChore();
+      if (chore) return res.json(chore);
+    }
     const due = await db.queryOne(
       `UPDATE "Crawlers" SET "runRequested" = false, "nextRunAt" = NULL
        WHERE source = $1 AND connection <> 'disconnected'
@@ -49,6 +54,14 @@ export function workerRouter() {
                       WHERE source = $1`, [source, accountName]);
       clearLogin(source);
     }
+    res.json({ ok: true });
+  });
+
+  // Also asked during a sync, when the answer to a progress report says there is something to do.
+  router.post('/chore', async (req, res) => res.json(req.body?.source === 'garmin' && await nextChore() || { command: null }));
+  router.post('/chore/:id', async (req, res) => {
+    const { ok, workoutId, scheduleId, problem } = req.body ?? {};
+    await choreDone(Number(req.params.id), { ok: ok === true, workoutId, scheduleId, problem });
     res.json({ ok: true });
   });
 

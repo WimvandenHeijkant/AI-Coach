@@ -1,4 +1,4 @@
-"""Waits for orders from the API: sign in, run a sync, or forget the session."""
+"""Waits for orders from the API: sign in, run a sync, put a workout in the Garmin calendar or take one off, or forget the session."""
 
 import json
 import os
@@ -8,6 +8,7 @@ from pathlib import Path
 
 from garminconnect import Garmin, GarminConnectAuthenticationError, GarminConnectTooManyRequestsError
 
+from .chores import do_chore
 from .fetch import Fetcher
 from .sync import Sync
 
@@ -49,6 +50,12 @@ class Worker:
             self.login(order["email"], order["password"])
         elif command == "run":
             self.run(order["config"])
+        elif command in ("add_workout", "remove_workout"):
+            client = self.open_session()
+            if client is None:
+                self.api.chore_done(order["id"], ok=False, problem="The Garmin session could not be opened. Connect Garmin again.")
+            else:
+                do_chore(client, self.api, order, self.log)
         elif command == "forget" and self.token_file.exists():
             self.token_file.unlink()
             self.log("Garmin session removed")
@@ -82,6 +89,15 @@ class Worker:
             time.sleep(1)
         raise Cancelled
 
+    def open_session(self):
+        client = self.make_client()
+        try:
+            client.login(tokenstore=str(self.tokens))
+        except Exception as e:
+            self.log(f"Could not open the Garmin session: {type(e).__name__}")
+            return None
+        return client
+
     # ── sync ─────────────────────────────────────────────────────────────
     def run(self, config):
         client = self.make_client()
@@ -97,9 +113,18 @@ class Worker:
         fetch = Fetcher(client, float(os.environ.get("REQUEST_INTERVAL_SECONDS", "1.0")), log=self.log)
         sync = Sync(self.api, fetch, log=self.log, max_hours=config["intervalHours"],
                     off=switched_off(config["disabledGroups"]),
-                    history_from=date.fromisoformat(since) if since else None)
+                    history_from=date.fromisoformat(since) if since else None,
+                    chores=lambda: self.chores_during_sync(client))
         fetch.sleep = sync.wait
         sync.run()
+
+
+    def chores_during_sync(self, client):
+        for _ in range(10):   # a handful at most, then the sync goes on
+            order = self.api.chore()
+            if not order.get("command"):
+                return
+            do_chore(client, self.api, order, self.log)
 
 
 def login_problem(error) -> str:

@@ -20,9 +20,13 @@ export const STATUS = {
   skipped: ['–', 'Skipped', 'text-text-muted'], other: ['◇', 'Not training', 'text-text-muted'],
 };
 
+// Made by an assistant for the Garmin calendar: on its way, or there already.
+export const byCoach = (e) => Boolean(e.coachWorkout || e.name?.startsWith('AI Coach: '));
+const statusOf = (e) => (e.replacedBy && e.status === 'skipped' ? ['⇄', 'Replaced', 'text-text-muted'] : STATUS[e.status]);
+
 // The mark of one entry: what became of it, and for a done session how much of it.
 export function PlanMark({ entry: e, className = '' }) {
-  const [icon, label, tone] = STATUS[e.status], text = `${label}${e.share ? `, ${shareText(e.share)}` : ''}`;
+  const [icon, label, tone] = statusOf(e), text = `${label}${e.share ? `, ${shareText(e.share)}` : ''}`;
   return <span role="img" aria-label={text} title={`${text}: ${e.name}`} className={`font-bold ${tone} ${className}`}>{e.share ? <DoneMark share={e.share} /> : icon}</span>;
 }
 export const PlanLegend = ({ statuses, shares }) => (
@@ -171,8 +175,8 @@ export function Planning({ start }) {
   );
 }
 
-const Mark = ({ status }) => {
-  const [icon, label, tone] = STATUS[status];
+const Mark = ({ entry }) => {
+  const [icon, label, tone] = statusOf(entry);
   return <span className={`font-medium ${tone}`}><span aria-hidden="true">{icon}</span> {label}</span>;
 };
 
@@ -200,6 +204,7 @@ function Entry({ entry: e, onOpen, onChanged }) {
         <div className="bg-surface-raised p-2">
           <div className="text-text-muted">Plan · {words(e.sport)}</div>
           <div className="font-medium break-words">{e.name}</div>
+          {e.coachWorkout && e.coachWorkout !== 'scheduled' && <div className={e.coachWorkout === 'failed' ? 'text-danger' : 'text-text-muted'}>{e.coachWorkout === 'failed' ? 'Not in Garmin' : 'On its way to Garmin'}</div>}
           <div className="tabular-nums">{duration(e.plannedSeconds)}{e.plannedDay && e.plannedDay !== e.day && ` · planned for ${shortWeekday(e.plannedDay)} ${dayMonth(e.plannedDay)}`}</div>
         </div>
       )}
@@ -214,8 +219,8 @@ function Entry({ entry: e, onOpen, onChanged }) {
         <div className="px-2 pb-2"><CountsAs activity={a} onChanged={onChanged} /></div>
         </div>
       ))}
-      {e.activities.length === 0 && <div className="p-2"><Mark status={e.status} />{e.status === 'done' && <span className="text-text-muted"> · not recorded</span>}</div>}
-      {(e.changed || e.own || e.note) && <Changed entry={e} onChanged={onChanged} />}
+      {e.activities.length === 0 && <div className="p-2"><Mark entry={e} />{e.status === 'done' && <span className="text-text-muted"> · not recorded</span>}</div>}
+      {(e.changed || e.own || e.note || byCoach(e)) && <Changed entry={e} onChanged={onChanged} />}
     </div>
   );
 }
@@ -224,13 +229,14 @@ function Entry({ entry: e, onOpen, onChanged }) {
 function Changed({ entry: e, onChanged }) {
   const [error, setError] = useState(null);
   const action = e.changed ? 'undo' : 'remove';
+  const who = byCoach(e) ? 'Made by AI Coach, in Garmin' : e.replacedBy ? 'Replaced in AI Coach; still in Garmin' : e.own ? 'Added by you' : 'Changed by you';
   const act = async () => {
     try { await api(`data/plan/${encodeURIComponent(e.plannedId)}/${action}`, { method: 'POST' }); await onChanged(); } catch (err) { setError(err.message); }
   };
   return (
     <div className="px-2 pb-2 text-text-muted">
       {e.note && <p className="italic break-words">{e.note}</p>}
-      {e.own ? 'Added by you' : 'Changed by you'} · <button type="button" onClick={act} className="text-primary dark:text-info hover:underline">{words(action)}</button>
+      {who} · <button type="button" onClick={act} className="text-primary dark:text-info hover:underline">{words(action)}</button>
       {error && <p className="text-danger">{error}</p>}
     </div>
   );

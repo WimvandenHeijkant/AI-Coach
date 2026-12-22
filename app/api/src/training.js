@@ -1,6 +1,7 @@
 // Training data for the GUI and the MCP server.
 import * as db from './db/connection.js';
 import { MOST_DAYS, planChangesBetween } from './planChanges.js';
+import { pendingWorkouts } from './coachWorkouts.js';
 import { decoupling, matchPlan } from './planning.js';
 
 export const addDays = (day, n) => new Date(Date.parse(day) + n * 86400e3).toISOString().slice(0, 10);
@@ -45,7 +46,8 @@ export async function loadPlan(from, to) {
                          WHERE r.source = 'garmin' AND r.kind = 'scheduled_workouts' AND r.status = 'ok') AS "calendarFrom"`),
     planChangesBetween(range),
   ]);
-  const entries = matchPlan({ calendar: calendar.rows, remembered: remembered.rows, activities: activities.rows, ...own,
+  const coach = await pendingWorkouts(range, [...calendar.rows, ...remembered.rows]);
+  const entries = matchPlan({ calendar: calendar.rows, remembered: remembered.rows, activities: activities.rows, ...own, items: [...own.items, ...coach],
     today: today(), syncedFrom: limits.syncedFrom });
   return { ...limits, today: today(), from, to, entries: entries.filter((e) => e.day >= from && e.day <= to) };
 }

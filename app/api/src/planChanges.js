@@ -1,6 +1,8 @@
-// The athlete's own changes to the plan, kept here only. Nothing goes to Garmin or TrainingPeaks.
+// The athlete's own changes to the plan, kept here only. Nothing goes to Garmin or TrainingPeaks:
+// a workout that replaces one is made in coachWorkouts.js.
 import { z } from 'zod';
 import * as db from './db/connection.js';
+import { ours, removeWorkout } from './coachWorkouts.js';
 
 export const MOST_DAYS = 21;   // loadPlan looks this far around a period
 const day = z.iso.date();
@@ -30,17 +32,20 @@ export async function changePlan({ action, plannedId, toDay, name, sport, minute
   }
   if (!plannedId) throw explain(`${action} needs plannedId. Get it from get_training_plan.`);
   if (action === 'undo') {
-    const gone = await db.queryOne('DELETE FROM "PlanChanges" WHERE "plannedId" = $1 RETURNING "fromDay"::text AS day', [plannedId]);
+    const gone = await db.queryOne('DELETE FROM "PlanChanges" WHERE "plannedId" = $1 RETURNING "fromDay"::text AS day', [plannedId]);   // a replacing workout stays; remove it with remove_garmin_workout
     if (!gone) throw explain('That entry has no change to undo.', 404);
     return { plannedId, day: gone.day };
   }
   if (action === 'remove') {
+    // a workout made for Garmin: also taken off the Garmin calendar
+    if (await ours(plannedId)) return { ...await removeWorkout(plannedId), plannedId };
     const id = OWN.exec(plannedId)?.[1];
     const gone = id && await db.queryOne(`WITH c AS (DELETE FROM "PlanChanges" WHERE "plannedId" = $2)
       DELETE FROM "PlanItems" WHERE id = $1 RETURNING day::text AS day`, [id, plannedId]);
     if (!gone) throw explain('Only something that was added here can be removed. Use skip for a workout from the plan.', 404);
     return { plannedId, day: gone.day };
   }
+  if (plannedId.startsWith('coach-')) throw explain('That workout is still on its way to Garmin. Use remove to take it away.');
   const fromDay = await plannedDay(plannedId);
   if (!fromDay) throw explain('No planned entry with that plannedId.', 404);
   if (action === 'move' && !toDay) throw explain('move needs toDay.');
@@ -61,7 +66,7 @@ export async function changePlan({ action, plannedId, toDay, name, sport, minute
 }
 
 // Where the plan has it now, before any change here.
-async function plannedDay(plannedId) {
+export async function plannedDay(plannedId) {
   const id = OWN.exec(plannedId)?.[1];
   if (id) return (await db.queryOne('SELECT day::text AS day FROM "PlanItems" WHERE id = $1', [id]))?.day;
   const row = await db.queryOne(
@@ -79,7 +84,8 @@ async function plannedDay(plannedId) {
 export async function planChangesBetween(range) {
   const [items, changes] = await Promise.all([
     db.query('SELECT id, day::text AS day, name, sport, seconds, training, note FROM "PlanItems" WHERE day BETWEEN $1 AND $2 ORDER BY id', range),
-    db.query('SELECT "plannedId", "fromDay"::text AS "fromDay", day::text AS day, outcome, note FROM "PlanChanges" WHERE "fromDay" BETWEEN $1 AND $2', range),
+    db.query(`SELECT c."plannedId", c."fromDay"::text AS "fromDay", c.day::text AS day, c.outcome, c.note, w.name AS "replacedBy"
+      FROM "PlanChanges" c LEFT JOIN "CoachWorkouts" w ON w.id = c."replacedBy" WHERE c."fromDay" BETWEEN $1 AND $2`, range),
   ]);
   return { items: items.rows.map((i) => ({ ...i, id: own(i.id) })), changes: changes.rows };
 }

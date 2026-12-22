@@ -58,5 +58,11 @@ class Api:
     def login_code(self):
         return self._call("GET", "/worker/login-code", params={"source": SOURCE})
 
+    def chore(self):
+        return self._call("POST", "/worker/chore", json={"source": SOURCE})
+
+    def chore_done(self, chore_id, **result):
+        self._call("POST", f"/worker/chore/{chore_id}", json=result)
+
     def status(self):
         return self._call("GET", "/status")

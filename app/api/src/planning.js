@@ -28,8 +28,8 @@ export function plannedSeconds(steps) {
 // calendar:   [{ id, workoutId, day, name, sport, seconds }] still on the Garmin calendar
 // remembered: the same, for every planned workout ever seen there
 // activities: [{ id, day, type, seconds, workoutId, and what classify needs, workout: { name, steps } | null, ... }]
-// items:      [{ id, day, name, sport, seconds, training, note }] planned by the athlete, not on the calendar
-// changes:    [{ plannedId, fromDay, day, outcome, note }] what the athlete did to a planned entry, laid over the plan
+// items:      [{ id, day, name, sport, seconds, training, note, coach? }] planned here and not on the calendar (yet); coach: status of a workout made for Garmin
+// changes:    [{ plannedId, fromDay, day, outcome, note, replacedBy? }]
 // syncedFrom: first day whose activities are in; before it nothing can be called missed
 export function matchPlan({ calendar: onGarmin, remembered: seen, items = [], changes = [], activities: recorded, today, syncedFrom }) {
   const changeOf = new Map(changes.map((c) => [c.plannedId, c]));
@@ -37,10 +37,11 @@ export function matchPlan({ calendar: onGarmin, remembered: seen, items = [], ch
     const c = changeOf.get(String(p.id));
     // Planned for another day by now in Garmin itself: that is newer than the change.
     if (!c || c.fromDay !== p.day) return { ...p, plannedDay: p.day };
-    return { ...p, plannedDay: p.day, day: c.day ?? p.day, outcome: c.outcome, note: c.note ?? p.note, changed: true };
+    return { ...p, plannedDay: p.day, day: c.day ?? p.day, outcome: c.outcome, note: c.note ?? p.note, changed: true, replacedBy: c.replacedBy ?? null };
   };
   const calendar = onGarmin.map(change), remembered = seen.map(change), added = items.map((i) => change({ ...i, own: true }));
-  const about = (p) => ({ plannedId: p ? String(p.id) : null, note: p?.note ?? null, changed: p?.changed ?? false, own: p?.own ?? false });
+  const about = (p) => ({ plannedId: p ? String(p.id) : null, note: p?.note ?? null, changed: p?.changed ?? false, own: p?.own ?? false,
+    ...(p?.replacedBy && { replacedBy: p.replacedBy }), ...(p?.coach && { coachWorkout: p.coach }) });
   const activities = recorded.map((a) => ({ ...a, countsAs: classify(a) }));
   const isTraining = (a) => a.countsAs.as === 'training';
   const entries = [], used = new Set();
