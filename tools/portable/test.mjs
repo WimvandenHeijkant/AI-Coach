@@ -37,8 +37,12 @@ console.log('Again, on the same data');
 await withApp(3921, demo, ['--demo'], async (get) => check('data is still there', (await get('api/data/home')).next.length > 0));
 console.log('With the crawlers');
 await withApp(3922, join(work, 'real'), [], async (get) => {
-  let crawlers = [];
-  for (let i = 0; i < 60 && crawlers.length < 2; i++) { await sleep(500); crawlers = (await get('api/crawlers')).filter((c) => c.online); }
-  check('Garmin and Withings crawlers run', crawlers.length === 2);
+  const all = ['garmin', 'trainingpeaks', 'withings'];
+  let online = [];
+  for (let i = 0; i < 60 && online.length < all.length; i++) {
+    await sleep(500);
+    online = (await get('api/crawlers')).filter((c) => c.online).map((c) => c.source).sort();
+  }
+  check('Garmin, Withings and TrainingPeaks crawlers run', all.every((source) => online.includes(source)));
 });
 rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 });
