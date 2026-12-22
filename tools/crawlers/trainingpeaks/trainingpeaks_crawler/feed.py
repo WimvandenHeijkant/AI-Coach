@@ -4,7 +4,7 @@ import json
 import os
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import requests
 
@@ -49,12 +49,23 @@ class Feed:
 
     def read(self, url=None):
         """The calendar as text. Never says the address in an error: it is the secret."""
-        try:
-            r = self.http.get(url or self.url, timeout=30, stream=True, allow_redirects=False,
-                              headers={"User-Agent": "AI Coach calendar reader", "Accept": "text/calendar"})
-        except requests.RequestException:
-            raise FeedError("TrainingPeaks could not be reached. Trying again later.") from None
-        if r.status_code in (301, 302, 303, 307, 308, 401, 403, 404, 410):
+        # TrainingPeaks sends the address on to its API (tpapi.trainingpeaks.com). Followed only within trainingpeaks.com, over https.
+        url = url or self.url
+        for _ in range(4):
+            try:
+                r = self.http.get(url, timeout=30, stream=True, allow_redirects=False,
+                                  headers={"User-Agent": "AI Coach calendar reader", "Accept": "text/calendar"})
+            except requests.RequestException:
+                raise FeedError("TrainingPeaks could not be reached. Trying again later.") from None
+            if r.status_code not in (301, 302, 303, 307, 308):
+                break
+            try:
+                url = check(urljoin(url, r.headers.get("Location", "")))
+            except ValueError:
+                raise FeedError("TrainingPeaks sent the calendar elsewhere than to trainingpeaks.com.") from None
+        else:
+            raise FeedError("TrainingPeaks sent the calendar on too often.")
+        if r.status_code in (400, 401, 403, 404, 410):
             raise FeedError("TrainingPeaks does not know this calendar address (any more). Paste the current one.")
         if r.status_code != 200:
             raise FeedError(f"TrainingPeaks answered with status {r.status_code}. Trying again later.")

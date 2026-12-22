@@ -42,8 +42,8 @@ def test_webcal_becomes_https():
 
 
 class Answer:
-    def __init__(self, status, text=""):
-        self.status_code, self.text = status, text
+    def __init__(self, status, text="", location=None):
+        self.status_code, self.text, self.headers = status, text, {"Location": location} if location else {}
 
     def iter_content(self, size):
         yield self.text.encode()
@@ -56,6 +56,27 @@ class Http:
     def get(self, url, **kw):
         self.asked.append(url)
         return Answer(self.status, self.text)
+
+
+class Moving:
+    """Like TrainingPeaks: www sends the calendar on to tpapi."""
+    def __init__(self, to="https://tpapi.trainingpeaks.com/public/v1/ics/ABC"):
+        self.to, self.asked = to, []
+
+    def get(self, url, **kw):
+        self.asked.append(url)
+        return Answer(302, location=self.to) if "/ical/" in url else Answer(200, CALENDAR)
+
+
+def test_the_calendar_is_followed_to_the_api_of_trainingpeaks(tmp_path):
+    http = Moving()
+    assert "BEGIN:VCALENDAR" in Feed(tmp_path / "c.json", http).read("https://www.trainingpeaks.com/ical/ABC.ics")
+    assert http.asked[-1] == "https://tpapi.trainingpeaks.com/public/v1/ics/ABC"
+
+
+def test_the_calendar_is_not_followed_elsewhere(tmp_path):
+    with pytest.raises(FeedError, match="elsewhere"):
+        Feed(tmp_path / "c.json", Moving("https://evil.example/ics/ABC")).read("https://www.trainingpeaks.com/ical/ABC.ics")
 
 
 class MemoryApi:
